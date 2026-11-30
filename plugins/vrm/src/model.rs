@@ -76,8 +76,8 @@ use crate::document::{Document, LoadError, read_file};
 use crate::expressions::{Applied, ExpressionKey, Expressions, read_expressions};
 use crate::first_person::hidden_nodes;
 use crate::geometry::{
-    Accessors, At, DEFAULT_TANGENT_WARNINGS, GEOMETRY_BUDGET, draws_triangles, geometry_bytes,
-    inverse_binds, primitive_geometry,
+    Accessors, At, DEFAULT_TANGENT_WARNINGS, GEOMETRY_BUDGET, GeometryShading, draws_triangles,
+    geometry_bytes, inverse_binds, primitive_geometry,
 };
 use crate::humanoid::Humanoid;
 use crate::look_at::LookAt;
@@ -1087,7 +1087,7 @@ fn scene_nodes(document: &Document, tree: &NodeTree) -> Vec<bool> {
 struct DrawnPrimitive<'d> {
     primitive: gltf::Primitive<'d>,
     material: Option<usize>,
-    needs_tangents: bool,
+    shading: GeometryShading,
 }
 
 /// What a mesh draws, decided once for every node drawing it: the
@@ -1135,14 +1135,17 @@ fn mesh_draws<'d>(
         .filter(draws_triangles)
         .map(|primitive| {
             let material = primitive.material();
-            let needs_tangents = material.normal_texture().is_some()
-                && (!material.unlit()
-                    || material
-                        .index()
-                        .is_some_and(|m| document.mtoon.get(m).is_some_and(Option::is_some)));
+            let normal_map = material.normal_texture().is_some();
+            let shading = match material.index() {
+                Some(index) if document.mtoon.get(index).is_some_and(Option::is_some) => {
+                    GeometryShading::Mtoon { normal_map }
+                }
+                Some(_) if !material.unlit() => GeometryShading::Pbr { normal_map },
+                _ => GeometryShading::Unlit,
+            };
             DrawnPrimitive {
                 material: material.index(),
-                needs_tangents,
+                shading,
                 primitive,
             }
         })
@@ -1217,7 +1220,7 @@ fn read_draws(
                     mesh.clone(),
                     drawn.primitive.clone(),
                     skin.clone(),
-                    drawn.needs_tangents,
+                    drawn.shading,
                     budget.left,
                     &mut default_tangents,
                 )?
@@ -1761,6 +1764,40 @@ mod tests {
         for (material, normal) in [(2, true), (4, false)] {
             assert!(matches!(&scene.materials[material].kind,
                 MaterialKind::Custom(custom) if custom.shader == 1 && custom.requires_tangents == normal));
+        }
+    }
+
+    #[test]
+    fn pbr_tangent_space_keeps_authored_tangents_and_generated_v_points_down() {
+        // The PBR quad faces +Z, with U growing right and V growing down.
+        for (authored, expected) in [
+            (None, [1.0, 0.0, 0.0, -1.0]),
+            (Some([0.0, 1.0, 0.0, -1.0]), [0.0, 1.0, 0.0, -1.0]),
+        ] {
+            let vrm = SyntheticVrm {
+                quad_tangent: authored,
+                ..SyntheticVrm::avatar()
+            };
+            let bytes = vrm.glb_with(|root| {
+                root["materials"][2]["normalTexture"] = json!({ "index": 1 });
+            });
+            let cache = TempDir::new().unwrap();
+            let model = VrmModel::load_slice(&bytes, cache.path()).unwrap();
+            let scene = model.scene_model();
+            let tangents = scene.geometries[scene.draws[2].geometry]
+                .tangents
+                .as_ref()
+                .unwrap();
+            assert!(!tangents.is_empty());
+            for &tangent in tangents {
+                assert!(
+                    tangent
+                        .into_iter()
+                        .zip(expected)
+                        .all(|(a, b)| (a - b).abs() < 1e-5),
+                    "authored {authored:?}: expected {expected:?}, got {tangent:?}"
+                );
+            }
         }
     }
 
