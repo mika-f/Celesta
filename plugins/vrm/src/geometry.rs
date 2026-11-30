@@ -220,17 +220,24 @@ pub(crate) fn primitive_geometry<'d>(
         return Ok(None);
     }
 
-    // The vertices the triangles use, in their order in the file. Sorted
-    // rather than marked in a table of every vertex, so a primitive costs
-    // its own triangles, not the size of an accessor it shares.
-    let mut kept = triangles.clone();
-    kept.sort_unstable();
-    kept.dedup();
-    let indices: Vec<u32> = triangles
-        .iter()
-        .map(|&index| kept.partition_point(|&vertex| vertex < index) as u32)
-        .collect();
-    drop(triangles);
+    let normal = primitive.get(&Semantic::Normals);
+    let flat = normal.is_none() && matches!(shading, GeometryShading::Pbr { .. });
+    let (kept, indices) = if flat {
+        // Each corner needs its own vertex to carry the face's normal.
+        let indices: Vec<_> = (0..triangles.len() as u32).collect();
+        (triangles, indices)
+    } else {
+        // Keep only the drawn vertices, in their order in the file, so a
+        // primitive costs its triangles, not a whole shared accessor.
+        let mut kept = triangles.clone();
+        kept.sort_unstable();
+        kept.dedup();
+        let indices = triangles
+            .iter()
+            .map(|&index| kept.partition_point(|&vertex| vertex < index) as u32)
+            .collect();
+        (kept, indices)
+    };
 
     // An empty target (`{}`), or a sparse one with no bufferView, costs the
     // file a few bytes and a dense copy here, so the targets are counted and
@@ -244,7 +251,14 @@ pub(crate) fn primitive_geometry<'d>(
     }
     let streams_per_vertex: u64 = primitive
         .morph_targets()
-        .map(|target| 1 + u64::from(target.normals().is_some()))
+        .map(|target| {
+            let has_normals = if flat {
+                target.positions().is_some()
+            } else {
+                target.normals().is_some()
+            };
+            1 + u64::from(has_normals)
+        })
         .sum();
     if let Some(bytes) = past_budget(streams_per_vertex, kept.len(), budget) {
         return Err(at.invalid(format_args!(
@@ -288,8 +302,9 @@ pub(crate) fn primitive_geometry<'d>(
     };
 
     let positions = compact(&positions, "POSITION")?;
-    let normals = match primitive.get(&Semantic::Normals) {
+    let normals = match normal {
         Some(normals) => compact(&streams.floats3(&normals, "NORMAL", vertices)?, "NORMAL")?,
+        None if flat => flat_normals(&positions, None).collect(),
         None => computed_normals(&positions, &indices),
     };
     let uvs: Vec<[f32; 2]> = match primitive.get(&Semantic::TexCoords(0)) {
@@ -309,26 +324,36 @@ pub(crate) fn primitive_geometry<'d>(
 
     let mut targets = Vec::new();
     for target in primitive.morph_targets() {
-        let positions = match target.positions() {
+        let delta = target.positions();
+        let position_deltas = match &delta {
             Some(deltas) => {
                 let what = "morph target POSITION";
-                compact(&streams.floats3(&deltas, what, vertices)?, what)?
+                compact(&streams.floats3(deltas, what, vertices)?, what)?
             }
             None => vec![[0.0; 3]; kept.len()],
         };
         let normals = match target.normals() {
+            _ if flat && delta.is_some() => flat_normals(&positions, Some(&position_deltas))
+                .zip(&normals)
+                .map(|(target, &base)| (Vec3::from(target) - Vec3::from(base)).to_array())
+                .collect(),
+            _ if flat => Vec::new(),
             Some(deltas) => {
                 let what = "morph target NORMAL";
                 compact(&streams.floats3(&deltas, what, vertices)?, what)?
             }
             None => Vec::new(),
         };
-        targets.push(MorphTarget { positions, normals });
+        targets.push(MorphTarget {
+            positions: position_deltas,
+            normals,
+        });
     }
 
     let tangents = if !needs_tangents {
         None
-    } else if let GeometryShading::Pbr { .. } = shading
+    } else if !flat
+        && let GeometryShading::Pbr { .. } = shading
         && let Some(tangent) = primitive.get(&Semantic::Tangents)
     {
         streams.expect(&tangent, "TANGENT", Dimensions::Vec4, &[DataType::F32])?;
@@ -937,6 +962,28 @@ fn computed_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
     sums.into_iter()
         .map(|sum| sum.normalize_or_zero().to_array())
         .collect()
+}
+
+fn flat_normals<'a>(
+    positions: &'a [[f32; 3]],
+    deltas: Option<&'a [[f32; 3]]>,
+) -> impl Iterator<Item = [f32; 3]> + 'a {
+    positions
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .enumerate()
+        .flat_map(move |(face, &triangle)| {
+            let [mut a, mut b, mut c] = triangle.map(Vec3::from);
+            if let Some(deltas) = deltas {
+                let [da, db, dc] = deltas.as_chunks::<3>().0[face].map(Vec3::from);
+                a += da;
+                b += db;
+                c += dc;
+            }
+            let normal = (b - a).cross(c - a).normalize_or_zero().to_array();
+            [normal; 3]
+        })
 }
 
 fn check_tangent_work(

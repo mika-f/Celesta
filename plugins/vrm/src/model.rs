@@ -1770,11 +1770,13 @@ mod tests {
     #[test]
     fn pbr_tangent_space_keeps_authored_tangents_and_generated_v_points_down() {
         // The PBR quad faces +Z, with U growing right and V growing down.
-        for (authored, expected) in [
-            (None, [1.0, 0.0, 0.0, -1.0]),
-            (Some([0.0, 1.0, 0.0, -1.0]), [0.0, 1.0, 0.0, -1.0]),
+        for (normals, authored, expected) in [
+            (true, None, [1.0, 0.0, 0.0, -1.0]),
+            (true, Some([0.0, 1.0, 0.0, -1.0]), [0.0, 1.0, 0.0, -1.0]),
+            (false, Some([0.0, 1.0, 0.0, -1.0]), [1.0, 0.0, 0.0, -1.0]),
         ] {
             let vrm = SyntheticVrm {
+                normals,
                 quad_tangent: authored,
                 ..SyntheticVrm::avatar()
             };
@@ -1799,6 +1801,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn pbr_box_without_normals_uses_flat_normals_for_the_base_and_morphs() {
+        let vrm = SyntheticVrm {
+            normals: false,
+            ..SyntheticVrm::avatar()
+        };
+        let bytes = vrm.glb_with(|root| {
+            root["meshes"][0]["primitives"][0]["material"] = json!(2);
+        });
+        let model = load_glb(&bytes).unwrap();
+        let scene = model.scene_model();
+        let cube = &scene.geometries[scene.draws[0].geometry];
+        assert_eq!(cube.positions.len(), 36);
+        for (face, axis) in [-Vec3::Z, Vec3::Z, -Vec3::X, Vec3::X, -Vec3::Y, Vec3::Y]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(cube.normals[6 * face..6 * face + 6], [axis.to_array(); 6]);
+        }
+        let target = &cube.targets[1];
+        assert!(target.normals.iter().any(|&delta| delta != [0.0; 3]));
+        for face in 0..12 {
+            let [a, b, c] = [0, 1, 2].map(|corner| {
+                let i = 3 * face + corner;
+                Vec3::from(cube.positions[i]) + Vec3::from(target.positions[i])
+            });
+            let face_normal = (b - a).cross(c - a).normalize();
+            for i in 3 * face..3 * face + 3 {
+                assert!(near(
+                    Vec3::from(cube.normals[i]) + Vec3::from(target.normals[i]),
+                    face_normal
+                ));
+            }
+        }
+        // The adjacent MToon primitive still reuses its shared vertices.
+        assert_eq!(scene.geometries[scene.draws[1].geometry].positions.len(), 4);
     }
 
     #[test]
