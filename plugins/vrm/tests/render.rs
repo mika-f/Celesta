@@ -10,7 +10,7 @@ use celesta_composition::{
     ResolvedAsset, Scene, Time,
 };
 use celesta_gpu_renderer::{Color, GpuFrame, GpuRenderError, GpuRenderOptions, GpuRenderer};
-use celesta_plugin_vrm::synthetic::{SyntheticVrm, SyntheticVrma};
+use celesta_plugin_vrm::synthetic::{SyntheticVrm, SyntheticVrma, png};
 use celesta_plugin_vrm::{PLUGIN, VrmProvider};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -192,6 +192,87 @@ fn pbr_metal_and_blended_dielectric_respond_to_light_without_leaking_between_fra
         let again = renderer.render(&scene(&path, 1.0, lit.clone())).unwrap();
         assert_eq!(lit_frame.pixels(), again.pixels(), "{name} frame changed");
     }
+}
+
+#[test]
+fn pbr_textures_use_linear_gb_and_srgb_color() {
+    let _gpu = gpu();
+    let directory = TempDir::new().unwrap();
+    let cache = TempDir::new().unwrap();
+    let Some(mut renderer) = renderer(cache.path()) else {
+        return;
+    };
+    let base = [166, 104, 71, 255];
+    let packed = [29, 135, 206, 255];
+    let emissive = [83, 114, 54, 255];
+    let mut vrm = SyntheticVrm::avatar();
+    let first = vrm.images.len();
+    for pixel in [base, packed, emissive] {
+        vrm.images.push(("image/png".into(), png(1, 1, &[pixel])));
+    }
+    let linear = |value: u8| f32::from(value) / 255.0;
+    let rgb = |rgba: [u8; 4]| {
+        [rgba[0], rgba[1], rgba[2]].map(|value| ((linear(value) + 0.055) / 1.055).powf(2.4))
+    };
+    let [r, g, b] = rgb(base);
+    let emission = rgb(emissive).map(|channel| channel * 0.25);
+    let roughness = linear(packed[1]);
+    let metallic = linear(packed[2]);
+    let mut render = |name: &str, textured: bool, roughness: f32, metallic: f32| {
+        let path = directory.path().join(format!("{name}.vrm"));
+        let glb = vrm.glb_with(|root| {
+            let material = &mut root["materials"][0];
+            *material = json!({
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": if textured { [1.0; 4] } else { [r, g, b, 1.0] },
+                    "metallicFactor": if textured { 1.0 } else { metallic },
+                    "roughnessFactor": if textured { 1.0 } else { roughness },
+                },
+                "emissiveFactor": if textured { [0.25; 3] } else { emission },
+            });
+            if textured {
+                let textures = root["textures"].as_array_mut().unwrap();
+                let base = textures.len();
+                textures.extend((0..3).map(|i| json!({ "source": first + i })));
+                let material = &mut root["materials"][0];
+                material["pbrMetallicRoughness"]["baseColorTexture"] = json!({ "index": base });
+                material["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
+                    json!({ "index": base + 1 });
+                material["emissiveTexture"] = json!({ "index": base + 2 });
+            }
+            root["meshes"][0]["primitives"][1]["mode"] = json!(1);
+        });
+        std::fs::write(&path, glb).unwrap();
+        let lit = json!({ "lights": {
+            "directional": [{ "direction": [0, 0, -1], "color": [1, 1, 1], "intensity": 0.5 }],
+            "ambient": [0.2, 0.2, 0.2],
+        } });
+        [json!({ "lights": {} }), lit].map(|data| {
+            let frame = renderer.render(&scene(&path, 0.0, data)).unwrap();
+            pixel(&frame, 240, 135)
+        })
+    };
+
+    let textured = render("textured", true, roughness, metallic);
+    let factors = render("factor-equivalent", false, roughness, metallic);
+    for (actual, expected) in textured.into_iter().zip(factors) {
+        assert_eq!(actual[3], 255);
+        assert!(
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| a.abs_diff(b) <= 2),
+            "textured {actual:?}, equivalent factors {expected:?}",
+        );
+    }
+    assert_ne!(
+        textured[1],
+        render("wrong-roughness", false, metallic, metallic)[1]
+    );
+    assert_ne!(
+        textured[1],
+        render("wrong-metallic", false, roughness, roughness)[1]
+    );
 }
 
 #[test]
