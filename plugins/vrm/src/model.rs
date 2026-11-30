@@ -20,17 +20,17 @@
 //!   mesh is sorted by one point: the centre of the mesh's drawn
 //!   primitives' bounds (mesh space), moved by the current world of the
 //!   node's skin's skeleton, else of the node. Ties keep draw order.
-//! - **Materials:** the file's, by index, then glTF's default material
-//!   (white, opaque, one-sided; metallic-roughness, so drawn unlit like
-//!   other PBR materials) once, when a primitive has no material.
+//! - **Materials:** the file's, by index, then the plugin's unlit white
+//!   fallback once, when a primitive has no material.
 //! - **Expressions** (see `expressions`) are checked after the draws and
 //!   before the materials, so a model refused for them writes no texture.
 //!   Each frame they set the morph targets they bind, on every draw of the
 //!   bound node, and the bound materials' colours and texture transforms
 //!   on every draw using them: an MToon draw's as parameters, packed with
 //!   the frame's UV animation (sent only when they differ from the
-//!   material's own); an unlit draw's base colour and texture transform as
-//!   overrides, its other colours dropped.
+//!   material's own); a PBR draw's base and emissive colours and base
+//!   texture transform as parameters; an unlit draw's base colour and
+//!   texture transform as overrides.
 //! - **The lookAt** (see `look_at`) is read before the geometry. Each frame
 //!   it turns the eye bones, or writes the look expressions, for the gaze
 //!   `data.look_at` asks for, scaled by what other expressions leave of it.
@@ -55,7 +55,7 @@
 //!   corners instead. The frame answers `data.canvas`, else [`CANVAS`],
 //!   and the lights `data` asks for.
 //! - **Notices:** the usage terms (see `meta`), then what loading left out
-//!   or changed: images, PBR materials drawn unlit, primitives that are
+//!   or changed: images, primitives that are
 //!   not triangles (a warning each, for meshes a node of the scene draws),
 //!   primitives using default tangents due to load limits, repeated
 //!   `firstPerson` annotations, expressions, spring joints'
@@ -87,6 +87,7 @@ use crate::motion::{ClipLimits, Sampling, is_clip_name, motion_pose, open_clips}
 use crate::mtoon::{self, Mtoon, MtoonOverrides};
 use crate::nodes::{NodeTree, Pose};
 use crate::notices::Warnings;
+use crate::pbr::Pbr;
 use crate::provider::{LookAtData, LookAtKeyword, PerformanceData};
 use crate::springs::{SPRING_BONE_LIMIT, Springs};
 use crate::stepping::{self, SharedSpringCache, Stepper};
@@ -98,8 +99,8 @@ use celesta_plugin::{
 };
 use glam::{Mat4, Vec3};
 use gltf::mesh::Mode;
+use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 
@@ -159,6 +160,7 @@ pub struct VrmModel {
     /// By material: an MToon material's parameters, which each frame packs
     /// with its binds and UV animation.
     mtoon: Vec<Option<Mtoon>>,
+    pbr: Vec<Option<Pbr>>,
     notices: Vec<Notice>,
     draws: Vec<DrawSource>,
     skins: Vec<SkinSource>,
@@ -311,8 +313,10 @@ impl VrmModel {
         let read = materials(&document, cache)?;
         let mut scene_materials = read.materials;
         let mut mtoon = read.mtoon;
+        let mut pbr = read.pbr;
         if draws.default_material {
             mtoon.push(None);
+            pbr.push(None);
             scene_materials.push(Material {
                 alpha_mode: AlphaMode::Opaque,
                 double_sided: false,
@@ -327,23 +331,6 @@ impl VrmModel {
         let mut notices = usage_notices(&document.vrm.meta);
         notices.append(&mut document.notices);
         notices.extend(read.notices);
-        let drawn: BTreeSet<usize> = draws.infos.iter().map(|info| info.material).collect();
-        let pbr: Vec<&str> = read
-            .pbr
-            .iter()
-            .filter(|(material, _)| drawn.contains(material))
-            .map(|(_, name)| name.as_str())
-            .collect();
-        if !pbr.is_empty() {
-            notices.push(Notice {
-                level: NoticeLevel::Info,
-                message: format!(
-                    "{} glTF PBR material(s) are drawn as unlit base colour: {}",
-                    pbr.len(),
-                    pbr.join(", ")
-                ),
-            });
-        }
         notices.append(&mut draws.notices);
         notices.extend(first_person_notices);
         notices.extend(expression_notices);
@@ -371,6 +358,7 @@ impl VrmModel {
             expression_binds,
             &scene_materials,
             &mtoon,
+            &pbr,
             &read.base_transforms,
         );
         let rest = tree.world(&tree.rest_pose());
@@ -398,6 +386,7 @@ impl VrmModel {
             humanoid,
             scene,
             mtoon,
+            pbr,
             notices,
             draws: draws.sources,
             skins,
@@ -497,11 +486,11 @@ impl VrmModel {
 
         // Bind weights and colours add up, so many large ones can overflow;
         // Celesta sees only the packed bytes, so the plugin checks them:
-        // what is sent, every bind for MToon and the base colour and
-        // texture transform for an unlit material, which drops the rest.
+        // only the binds each material sends.
         for (material, binds) in binds.iter().enumerate() {
             let mtoon = self.mtoon.get(material).is_some_and(Option::is_some);
-            if let Some(bind) = bind_not_finite(binds, mtoon) {
+            let pbr = self.pbr.get(material).is_some_and(Option::is_some);
+            if let Some(bind) = bind_not_finite(binds, mtoon, pbr) {
                 return Err(FrameError(format!(
                     "material {material}'s {bind} is not finite"
                 )));
@@ -585,9 +574,8 @@ impl VrmModel {
     }
 
     /// By material: what its draws send at `time` with `binds` (by
-    /// material). An MToon material sends its parameters packed with them
-    /// and the UV animation, when they differ from the material's own; an
-    /// unlit one its base colour and texture transform binds as overrides.
+    /// material). Custom materials send parameters when they differ from
+    /// the material's own; unlit ones send overrides.
     fn material_states(
         &self,
         binds: &[MtoonOverrides],
@@ -598,24 +586,34 @@ impl VrmModel {
             .iter()
             .zip(binds)
             .zip(&self.mtoon)
-            .map(|((material, binds), mtoon)| match (&material.kind, mtoon) {
-                (MaterialKind::Custom(custom), Some(mtoon)) => {
-                    let params = mtoon::params(mtoon, binds, time, &self.scene.textures);
-                    let changed = params[..] != custom.params[..];
-                    (
-                        MaterialOverrides::default(),
-                        changed.then(|| params.to_vec()),
-                    )
-                }
-                _ => (
-                    MaterialOverrides {
-                        base_color: binds.base_color,
-                        texture_offset: binds.texture_offset,
-                        texture_scale: binds.texture_scale,
-                    },
-                    None,
-                ),
-            })
+            .zip(&self.pbr)
+            .map(
+                |(((material, binds), mtoon), pbr)| match (&material.kind, mtoon, pbr) {
+                    (MaterialKind::Custom(custom), Some(mtoon), _) => {
+                        let params = mtoon::params(mtoon, binds, time, &self.scene.textures);
+                        let changed = params[..] != custom.params[..];
+                        (
+                            MaterialOverrides::default(),
+                            changed.then(|| params.to_vec()),
+                        )
+                    }
+                    (MaterialKind::Custom(custom), _, Some(pbr)) => {
+                        let params = pbr.has_binds(binds).then(|| pbr.params(binds));
+                        (
+                            MaterialOverrides::default(),
+                            params.filter(|params| *params != custom.params),
+                        )
+                    }
+                    _ => (
+                        MaterialOverrides {
+                            base_color: binds.base_color,
+                            texture_offset: binds.texture_offset,
+                            texture_scale: binds.texture_scale,
+                        },
+                        None,
+                    ),
+                },
+            )
             .collect()
     }
 
@@ -868,9 +866,8 @@ impl VrmModel {
 }
 
 /// The first bind of `binds` that is set and not finite, by its VRM name:
-/// of all of them for an MToon material (`mtoon`), else of the base colour
-/// and texture transform, the only ones an unlit material sends.
-fn bind_not_finite(binds: &MtoonOverrides, mtoon: bool) -> Option<&'static str> {
+/// of all of them for MToon, base and emission for PBR, or base only for unlit.
+fn bind_not_finite(binds: &MtoonOverrides, mtoon: bool, pbr: bool) -> Option<&'static str> {
     let MtoonOverrides {
         base_color,
         texture_offset,
@@ -903,12 +900,14 @@ fn bind_not_finite(binds: &MtoonOverrides, mtoon: bool) -> Option<&'static str> 
             outline_color.as_ref().map(|value| &value[..]),
         ),
     ];
-    let sent = if mtoon { named.len() } else { 3 };
-    named.into_iter().take(sent).find_map(|(name, values)| {
-        values
-            .is_some_and(|values| values.iter().any(|value| !value.is_finite()))
+    named
+        .into_iter()
+        .enumerate()
+        .find_map(|(index, (name, values))| {
+            ((mtoon || index < 3 || (pbr && name == "emissionColor"))
+                && values.is_some_and(|values| values.iter().any(|value| !value.is_finite())))
             .then_some(name)
-    })
+        })
 }
 
 /// Every glTF skin's joints and inverse bind matrices, by skin index.
@@ -1136,10 +1135,11 @@ fn mesh_draws<'d>(
         .filter(draws_triangles)
         .map(|primitive| {
             let material = primitive.material();
-            let needs_tangents = material
-                .index()
-                .is_some_and(|m| document.mtoon.get(m).is_some_and(Option::is_some))
-                && material.normal_texture().is_some();
+            let needs_tangents = material.normal_texture().is_some()
+                && (!material.unlit()
+                    || material
+                        .index()
+                        .is_some_and(|m| document.mtoon.get(m).is_some_and(Option::is_some)));
             DrawnPrimitive {
                 material: material.index(),
                 needs_tangents,
@@ -1431,7 +1431,7 @@ mod tests {
     fn the_scene_brings_the_mtoon_shader() {
         let model = avatar();
         let scene = model.scene_model();
-        assert_eq!(scene.shaders, [mtoon::shader()]);
+        assert_eq!(scene.shaders, [mtoon::shader(), crate::pbr::shader()]);
         for material in [0, 1] {
             assert!(matches!(
                 &scene.materials[material].kind,
@@ -1466,7 +1466,10 @@ mod tests {
 
     #[test]
     fn binds_not_finite_are_named() {
-        assert_eq!(bind_not_finite(&MtoonOverrides::default(), true), None);
+        assert_eq!(
+            bind_not_finite(&MtoonOverrides::default(), true, false),
+            None
+        );
         type Set = fn(&mut MtoonOverrides);
         let cases: [(&str, Set); 8] = [
             ("color", |o| o.base_color = Some([0.0, 0.0, 0.0, f32::NAN])),
@@ -1491,10 +1494,12 @@ mod tests {
         for (index, (name, set)) in cases.into_iter().enumerate() {
             let mut binds = MtoonOverrides::default();
             set(&mut binds);
-            assert_eq!(bind_not_finite(&binds, true), Some(name));
+            assert_eq!(bind_not_finite(&binds, true, false), Some(name));
             // An unlit material sends only the first three.
             let unlit = (index < 3).then_some(name);
-            assert_eq!(bind_not_finite(&binds, false), unlit, "{name}");
+            assert_eq!(bind_not_finite(&binds, false, false), unlit, "{name}");
+            let pbr = (index < 4).then_some(name);
+            assert_eq!(bind_not_finite(&binds, false, true), pbr, "{name}");
         }
     }
 
@@ -1740,33 +1745,23 @@ mod tests {
         assert_eq!(avatar().scene_model().materials.len(), 4);
     }
 
-    fn pbr_notices(model: &VrmModel) -> Vec<&str> {
-        model
-            .notices()
-            .iter()
-            .filter(|notice| notice.message.contains("PBR"))
-            .map(|notice| {
-                assert_eq!(notice.level, NoticeLevel::Info);
-                notice.message.as_str()
-            })
-            .collect()
-    }
-
     #[test]
-    fn the_pbr_notice_names_only_drawn_materials() {
-        // Pbr is drawn (by the hidden quad); Spare is not.
+    fn pbr_shares_a_shader_and_reads_tangents_for_normal_maps() {
         let model = edited(|root| {
+            root["materials"][2]["normalTexture"] = json!({ "index": 1 });
             root["materials"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!({ "name": "Spare" }));
         });
-        assert_eq!(
-            pbr_notices(&model),
-            ["1 glTF PBR material(s) are drawn as unlit base colour: Pbr"]
-        );
-        let model = edited(|root| root["meshes"][1]["primitives"][0]["material"] = json!(3));
-        assert!(pbr_notices(&model).is_empty());
+        let scene = model.scene_model();
+        let draw = &scene.draws[2];
+        assert_eq!(draw.material, 2);
+        assert!(scene.geometries[draw.geometry].tangents.is_some());
+        for (material, normal) in [(2, true), (4, false)] {
+            assert!(matches!(&scene.materials[material].kind,
+                MaterialKind::Custom(custom) if custom.shader == 1 && custom.requires_tangents == normal));
+        }
     }
 
     #[test]
@@ -1914,11 +1909,7 @@ mod tests {
             .iter()
             .position(|message| message.contains("not drawn"))
             .unwrap();
-        let pbr = messages
-            .iter()
-            .position(|message| message.contains("PBR"))
-            .unwrap();
-        assert!(terms < pbr && pbr < skipped, "{messages:?}");
+        assert!(terms < skipped, "{messages:?}");
     }
 
     /// The avatar with `copies` copies of Body primitive 0 after its two.

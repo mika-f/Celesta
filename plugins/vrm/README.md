@@ -4,8 +4,8 @@ A Celesta content plugin that draws VRM 1.0 avatars (`.vrm`) as 3D scenes.
 Like every plugin, it is a program of its own: Celesta starts it and talks to
 it over standard input and output (`celesta_plugin::serve`).
 
-It draws the avatar with MToon and unlit materials (glTF PBR materials as
-unlit base colour), expressions, eyes following a gaze target, a camera
+It draws the avatar with MToon, lit glTF metallic-roughness PBR, and unlit
+materials, expressions, eyes following a gaze target, a camera
 framed from the humanoid, and its reference light, and reports the model's
 usage terms as notices. VRM animation clips (`.vrma`) and keyframed bone
 tracks move it, its node constraints follow, and its spring bones swing on

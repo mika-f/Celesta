@@ -137,6 +137,64 @@ fn the_avatar_draws_and_repeats() {
 }
 
 #[test]
+fn pbr_metal_and_blended_dielectric_respond_to_light_without_leaking_between_frames() {
+    let _gpu = gpu();
+    let directory = TempDir::new().unwrap();
+    let cache = TempDir::new().unwrap();
+    let Some(mut renderer) = renderer(cache.path()) else {
+        return;
+    };
+    let lit = json!({
+        "lights": {
+            "directional": [{ "direction": [0, 0, -1], "color": [1, 1, 1], "intensity": 1 }],
+            "ambient": [0.1, 0.1, 0.1],
+        },
+    });
+    for (name, metallic, alpha) in [("metal", 1.0, 1.0), ("glass", 0.0, 0.5)] {
+        let path = directory.path().join(format!("{name}.vrm"));
+        let glb = SyntheticVrm::avatar().glb_with(|root| {
+            root["materials"][0] = json!({
+                "alphaMode": if alpha < 1.0 { "BLEND" } else { "OPAQUE" },
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [0.7, 0.25, 0.1, alpha],
+                    "metallicFactor": metallic,
+                    "roughnessFactor": 0.5,
+                },
+            });
+            root["meshes"][0]["primitives"][1]["mode"] = json!(1);
+        });
+        std::fs::write(&path, glb).unwrap();
+        let lit_frame = renderer.render(&scene(&path, 1.0, lit.clone())).unwrap();
+        let dark_frame = renderer
+            .render(&scene(&path, 0.0, json!({ "lights": {} })))
+            .unwrap();
+        let ambient_frame = renderer
+            .render(&scene(
+                &path,
+                0.5,
+                json!({ "lights": { "ambient": [0.1, 0.1, 0.1] } }),
+            ))
+            .unwrap();
+        let lit_pixel = pixel(&lit_frame, 240, 135);
+        let dark_pixel = pixel(&dark_frame, 240, 135);
+        let ambient_pixel = pixel(&ambient_frame, 240, 135);
+        assert_eq!(dark_pixel[..3], [0; 3], "{name}");
+        assert!(
+            lit_pixel[0] > ambient_pixel[0] && ambient_pixel[0] > 0,
+            "{name}: {lit_pixel:?} vs {ambient_pixel:?}"
+        );
+        assert_eq!(lit_pixel[3], dark_pixel[3], "{name}: light changed opacity");
+        if alpha < 1.0 {
+            assert!((1..255).contains(&lit_pixel[3]), "{name}: {lit_pixel:?}");
+        } else {
+            assert_eq!(lit_pixel[3], 255, "{name}");
+        }
+        let again = renderer.render(&scene(&path, 1.0, lit.clone())).unwrap();
+        assert_eq!(lit_frame.pixels(), again.pixels(), "{name} frame changed");
+    }
+}
+
+#[test]
 fn the_avatar_moves() {
     let _gpu = gpu();
     let directory = TempDir::new().unwrap();

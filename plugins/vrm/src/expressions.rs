@@ -53,6 +53,7 @@ use crate::document::{Document, LoadError};
 use crate::model::DrawSource;
 use crate::mtoon::{Mtoon, MtoonOverrides};
 use crate::notices::Warnings;
+use crate::pbr::Pbr;
 use celesta_plugin::{Material, MaterialKind, Notice, NoticeLevel, TextureTransform};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -267,9 +268,18 @@ impl Colour {
     }
 
     /// The material's own value, linear RGBA (alpha 1 for RGB colours):
-    /// `mtoon`'s for an MToon material. MToon-only colours on an unlit
-    /// material are MToon's defaults; the model drops them there.
-    fn of(self, material: Option<&Material>, mtoon: Option<&Mtoon>) -> [f32; 4] {
+    /// Colours not supported by a material are defaulted and not drawn.
+    fn of(self, material: Option<&Material>, mtoon: Option<&Mtoon>, pbr: Option<&Pbr>) -> [f32; 4] {
+        if let Some(pbr) = pbr {
+            match self {
+                Self::Base => return pbr.base_color,
+                Self::Emission => {
+                    let [r, g, b] = pbr.emissive;
+                    return [r, g, b, 1.0];
+                }
+                _ => {}
+            }
+        }
         let defaults = Mtoon::default();
         let mtoon = match (mtoon, material.map(|material| &material.kind)) {
             (Some(mtoon), _) => mtoon,
@@ -579,12 +589,12 @@ pub(crate) fn read_expressions(
 
 impl Expressions {
     /// The expressions of `binds`, blending from `materials` (the scene's,
-    /// by index), `mtoon` (the MToon materials' parameters, by index), and
-    /// `base_transforms` (by glTF material).
+    /// by index), the `mtoon` and `pbr` parameters, and `base_transforms`.
     pub(crate) fn new(
         binds: ExpressionBinds,
         materials: &[Material],
         mtoon: &[Option<Mtoon>],
+        pbr: &[Option<Pbr>],
         base_transforms: &[Option<TextureTransform>],
     ) -> Self {
         // Slots in a fixed order: by node and target, by material and
@@ -638,6 +648,7 @@ impl Expressions {
                 let mut base = colour.of(
                     materials.get(material),
                     mtoon.get(material).and_then(Option::as_ref),
+                    pbr.get(material).and_then(Option::as_ref),
                 );
                 if colour.srgb() {
                     for channel in &mut base[..3] {
@@ -874,6 +885,14 @@ mod tests {
     fn load(vrm: &SyntheticVrm) -> VrmModel {
         let cache = TempDir::new().unwrap();
         VrmModel::load_slice(&vrm.glb(), cache.path()).unwrap()
+    }
+
+    fn load_with_unlit_quad(vrm: &SyntheticVrm) -> VrmModel {
+        let cache = TempDir::new().unwrap();
+        let glb = vrm.glb_with(|root| {
+            root["materials"][2]["extensions"]["KHR_materials_unlit"] = json!({});
+        });
+        VrmModel::load_slice(&glb, cache.path()).unwrap()
     }
 
     fn avatar() -> VrmModel {
@@ -1186,9 +1205,9 @@ mod tests {
 
     #[test]
     fn unlit_materials_take_colour_and_uv_binds_only() {
-        // An unlit material (the quad's, 2) takes its base colour and
+        // The unlit material on the quad takes its base colour and
         // texture transform as overrides; its MToon colours are dropped.
-        let mut model = load(&with_expressions(|e| {
+        let mut model = load_with_unlit_quad(&with_expressions(|e| {
             e["preset"]["sad"] = json!({
                 "materialColorBinds": [
                     { "material": 2, "type": "color", "targetValue": [0.0, 1.0, 0.0, 1.0] },
@@ -1212,6 +1231,39 @@ mod tests {
             &quad.overrides.texture_scale.unwrap(),
             &[1.0, 1.0]
         ));
+    }
+
+    #[test]
+    fn pbr_binds_blend_from_the_material_and_do_not_leak_between_frames() {
+        let mut model = load(&with_expressions(|e| {
+            e["preset"]["sad"] = json!({
+                "materialColorBinds": [
+                    { "material": 2, "type": "color", "targetValue": [0.5, 0.5, 0.5, 1.0] },
+                    { "material": 2, "type": "emissionColor", "targetValue": [1.0, 0.0, 0.0, 1.0] },
+                ],
+                "textureTransformBinds": [{ "material": 2, "offset": [0.5, 0.0] }],
+            });
+        }));
+        let original = frame(&mut model, &[]);
+        let active = frame(&mut model, &[("sad", 0.5)]);
+        let quad = &active.draws[2];
+        assert_eq!(quad.overrides, MaterialOverrides::default());
+        let values: Vec<_> = quad
+            .params
+            .as_deref()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&value| f32::from_le_bytes(value))
+            .collect();
+        assert!(close(
+            values[0],
+            decode_srgb((encode_srgb(0.5) + 0.5) * 0.5)
+        ));
+        assert_eq!(values[8], 0.5);
+        assert_eq!(values[14], 0.25);
+        assert_eq!(original, frame(&mut model, &[]));
     }
 
     #[test]
@@ -1592,7 +1644,7 @@ mod tests {
     fn sums_an_unlit_material_drops_do_not_refuse_a_frame() {
         // The quad's material (2) is unlit: its emission is never sent, so
         // its overflow cannot refuse the frame; its texture offset is sent.
-        let mut model = load(&with_expressions(|e| {
+        let mut model = load_with_unlit_quad(&with_expressions(|e| {
             for name in ["sad", "angry"] {
                 e["preset"][name] = json!({
                     "materialColorBinds": [

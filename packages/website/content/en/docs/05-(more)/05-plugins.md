@@ -531,7 +531,9 @@ Other warnings point out parts of the file the plugin does not use as written: p
 
 A material's emission is brightened by `KHR_materials_emissive_strength` when the material has it, and otherwise by `VRMC_materials_hdr_emissiveMultiplier`, as UniVRM reads them. A multiplier that is not a finite number refuses the model, and the message names the field.
 
-Materials the file gives in plain glTF PBR (often metal or glass parts) are drawn as their flat base color for now, and a note names them. Not supported yet: VRM 0.x files, which the plugin refuses with a message saying how to convert them to VRM 1.0 (with UniVRM or the VRM Add-on for Blender).
+Plain glTF PBR materials respond to the avatar's directional and ambient lighting. Metallic surfaces get colored reflections, and alpha-blended glass can show highlights while remaining transparent. This uses alpha blending, not refraction or glTF transmission.
+
+Not supported yet: VRM 0.x files, which the plugin refuses with a message saying how to convert them to VRM 1.0 (with UniVRM or the VRM Add-on for Blender).
 
 Avatars and animation clips may list supported VRM extensions in glTF's `extensionsRequired`. An unsupported required extension still prevents the file from opening.
 
