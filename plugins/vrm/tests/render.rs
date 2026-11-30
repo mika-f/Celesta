@@ -195,6 +195,110 @@ fn pbr_metal_and_blended_dielectric_respond_to_light_without_leaking_between_fra
 }
 
 #[test]
+fn pbr_box_without_normals_shades_flat_after_morphing() {
+    let _gpu = gpu();
+    let directory = TempDir::new().unwrap();
+    let cache = TempDir::new().unwrap();
+    let Some(mut renderer) = renderer(cache.path()) else {
+        return;
+    };
+    let path = directory.path().join("box.vrm");
+    let glb =
+        SyntheticVrm::avatar().glb_with(|root| {
+            root["meshes"][0]["primitives"][0]["attributes"]
+                .as_object_mut()
+                .unwrap()
+                .remove("NORMAL");
+            root["meshes"][0]["primitives"][1]["mode"] = json!(1);
+            root["meshes"][0]["weights"] = json!([0, 0, 0]);
+            root["extensions"]["VRMC_vrm"]["expressions"]["preset"]["happy"]["materialColorBinds"] =
+                json!([]);
+            root["extensions"]["VRMC_vrm"]["expressions"]["preset"]["happy"]["morphTargetBinds"]
+                [0]["index"] = json!(1);
+            root["materials"][0] = json!({
+                "pbrMetallicRoughness": { "metallicFactor": 0, "roughnessFactor": 1 }
+            });
+        });
+    std::fs::write(&path, glb).unwrap();
+    let data = json!({
+        "camera": { "position": [3, 0.8, 0], "target": [0, 0.8, 0] },
+        "lights": { "directional": [
+            { "direction": [-0.2, 1, 0], "color": [1, 1, 1], "intensity": 2 }
+        ] },
+    });
+    let rest = renderer.render(&scene(&path, 0.0, data.clone())).unwrap();
+    let [top, bottom] = [105, 165].map(|y| pixel(&rest, 240, y));
+    assert_eq!(top[3], 255);
+    assert_eq!(bottom[3], 255);
+    assert!(
+        top[0] > 25 && top[0].abs_diff(bottom[0]) <= 2,
+        "{top:?} vs {bottom:?}"
+    );
+
+    let mut morph = data.clone();
+    morph["expressions"] = json!({ "happy": 1 });
+    let morphed = renderer.render(&scene(&path, 0.0, morph)).unwrap();
+    let before = pixel(&rest, 240, 135);
+    let after = pixel(&morphed, 240, 135);
+    assert!(after[0] > before[0] + 3, "{before:?} vs {after:?}");
+    let repeated = renderer.render(&scene(&path, 0.0, data)).unwrap();
+    assert_eq!(rest.pixels(), repeated.pixels());
+}
+
+#[test]
+fn pbr_flat_normal_map_green_points_down() {
+    let _gpu = gpu();
+    let directory = TempDir::new().unwrap();
+    let cache = TempDir::new().unwrap();
+    let Some(mut renderer) = renderer(cache.path()) else {
+        return;
+    };
+    let mut vrm = SyntheticVrm::avatar();
+    let image = vrm.images.len();
+    vrm.images
+        .push(("image/png".into(), png(1, 1, &[[128, 230, 204, 255]])));
+    let [smooth, flat] = [false, true].map(|flat| {
+        let path = directory.path().join(format!("flat-{flat}.vrm"));
+        let glb = vrm.glb_with(|root| {
+            root["meshes"][0]["primitives"][0]["mode"] = json!(1);
+            root["meshes"][0]["primitives"][1]["mode"] = json!(1);
+            root["extensions"]["VRMC_vrm"]["firstPerson"]["meshAnnotations"] = json!([]);
+            if flat {
+                root["meshes"][1]["primitives"][0]["attributes"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("NORMAL");
+            }
+            let textures = root["textures"].as_array_mut().unwrap();
+            let normal = textures.len();
+            textures.push(json!({ "source": image }));
+            root["materials"][2] = json!({
+                "pbrMetallicRoughness": { "metallicFactor": 0, "roughnessFactor": 1 },
+                "normalTexture": { "index": normal },
+            });
+        });
+        std::fs::write(&path, glb).unwrap();
+        let data = json!({
+            "camera": { "position": [0, 1.45, 1], "target": [0, 1.45, 0] },
+            "lights": { "directional": [
+                { "direction": [0, 1, 0], "color": [1, 1, 1], "intensity": 2 }
+            ] },
+        });
+        let frame = renderer.render(&scene(&path, 0.0, data)).unwrap();
+        pixel(&frame, 240, 135)
+    });
+    assert_eq!(smooth[3], 255, "{smooth:?}");
+    assert!(smooth[0] > 25, "{smooth:?}");
+    assert!(
+        smooth
+            .into_iter()
+            .zip(flat)
+            .all(|(a, b)| a.abs_diff(b) <= 2),
+        "{smooth:?} vs {flat:?}"
+    );
+}
+
+#[test]
 fn pbr_textures_use_linear_gb_and_srgb_color() {
     let _gpu = gpu();
     let directory = TempDir::new().unwrap();

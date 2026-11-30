@@ -155,9 +155,12 @@ pub(crate) fn primitive_geometry<'d>(
     budget: u64,
     tangent_warnings: &mut Warnings,
 ) -> Result<Option<Geometry>, LoadError> {
+    let normal = primitive.get(&Semantic::Normals);
+    let flat = shading.uses_flat_normals(&primitive);
     let needs_tangents = match shading {
         GeometryShading::Unlit => false,
-        GeometryShading::Mtoon { normal_map } | GeometryShading::Pbr { normal_map } => normal_map,
+        GeometryShading::Mtoon { normal_map } => normal_map,
+        GeometryShading::Pbr { normal_map } => normal_map && !flat,
     };
     let mode = primitive.mode();
     if !draws_triangles(&primitive) {
@@ -220,24 +223,16 @@ pub(crate) fn primitive_geometry<'d>(
         return Ok(None);
     }
 
-    let normal = primitive.get(&Semantic::Normals);
-    let flat = normal.is_none() && matches!(shading, GeometryShading::Pbr { .. });
-    let (kept, indices) = if flat {
-        // Each corner needs its own vertex to carry the face's normal.
-        let indices: Vec<_> = (0..triangles.len() as u32).collect();
-        (triangles, indices)
-    } else {
-        // Keep only the drawn vertices, in their order in the file, so a
-        // primitive costs its triangles, not a whole shared accessor.
-        let mut kept = triangles.clone();
-        kept.sort_unstable();
-        kept.dedup();
-        let indices = triangles
-            .iter()
-            .map(|&index| kept.partition_point(|&vertex| vertex < index) as u32)
-            .collect();
-        (kept, indices)
-    };
+    // Keep only the drawn vertices, in their order in the file, so a
+    // primitive costs its triangles, not a whole shared accessor.
+    let mut kept = triangles.clone();
+    kept.sort_unstable();
+    kept.dedup();
+    let indices: Vec<_> = triangles
+        .iter()
+        .map(|&index| kept.partition_point(|&vertex| vertex < index) as u32)
+        .collect();
+    drop(triangles);
 
     // An empty target (`{}`), or a sparse one with no bufferView, costs the
     // file a few bytes and a dense copy here, so the targets are counted and
@@ -251,14 +246,7 @@ pub(crate) fn primitive_geometry<'d>(
     }
     let streams_per_vertex: u64 = primitive
         .morph_targets()
-        .map(|target| {
-            let has_normals = if flat {
-                target.positions().is_some()
-            } else {
-                target.normals().is_some()
-            };
-            1 + u64::from(has_normals)
-        })
+        .map(|target| 1 + u64::from(!flat && target.normals().is_some()))
         .sum();
     if let Some(bytes) = past_budget(streams_per_vertex, kept.len(), budget) {
         return Err(at.invalid(format_args!(
@@ -304,7 +292,7 @@ pub(crate) fn primitive_geometry<'d>(
     let positions = compact(&positions, "POSITION")?;
     let normals = match normal {
         Some(normals) => compact(&streams.floats3(&normals, "NORMAL", vertices)?, "NORMAL")?,
-        None if flat => flat_normals(&positions, None).collect(),
+        None if flat => vec![[0.0; 3]; kept.len()],
         None => computed_normals(&positions, &indices),
     };
     let uvs: Vec<[f32; 2]> = match primitive.get(&Semantic::TexCoords(0)) {
@@ -324,19 +312,14 @@ pub(crate) fn primitive_geometry<'d>(
 
     let mut targets = Vec::new();
     for target in primitive.morph_targets() {
-        let delta = target.positions();
-        let position_deltas = match &delta {
+        let positions = match target.positions() {
             Some(deltas) => {
                 let what = "morph target POSITION";
-                compact(&streams.floats3(deltas, what, vertices)?, what)?
+                compact(&streams.floats3(&deltas, what, vertices)?, what)?
             }
             None => vec![[0.0; 3]; kept.len()],
         };
         let normals = match target.normals() {
-            _ if flat && delta.is_some() => flat_normals(&positions, Some(&position_deltas))
-                .zip(&normals)
-                .map(|(target, &base)| (Vec3::from(target) - Vec3::from(base)).to_array())
-                .collect(),
             _ if flat => Vec::new(),
             Some(deltas) => {
                 let what = "morph target NORMAL";
@@ -344,16 +327,12 @@ pub(crate) fn primitive_geometry<'d>(
             }
             None => Vec::new(),
         };
-        targets.push(MorphTarget {
-            positions: position_deltas,
-            normals,
-        });
+        targets.push(MorphTarget { positions, normals });
     }
 
     let tangents = if !needs_tangents {
         None
-    } else if !flat
-        && let GeometryShading::Pbr { .. } = shading
+    } else if let GeometryShading::Pbr { .. } = shading
         && let Some(tangent) = primitive.get(&Semantic::Tangents)
     {
         streams.expect(&tangent, "TANGENT", Dimensions::Vec4, &[DataType::F32])?;
@@ -398,6 +377,12 @@ pub(crate) enum GeometryShading {
     Unlit,
     Mtoon { normal_map: bool },
     Pbr { normal_map: bool },
+}
+
+impl GeometryShading {
+    pub(crate) fn uses_flat_normals(self, primitive: &gltf::Primitive<'_>) -> bool {
+        matches!(self, Self::Pbr { .. }) && primitive.get(&Semantic::Normals).is_none()
+    }
 }
 
 /// Every index `drawn` names is one of the primitive's `vertices`.
@@ -962,28 +947,6 @@ fn computed_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
     sums.into_iter()
         .map(|sum| sum.normalize_or_zero().to_array())
         .collect()
-}
-
-fn flat_normals<'a>(
-    positions: &'a [[f32; 3]],
-    deltas: Option<&'a [[f32; 3]]>,
-) -> impl Iterator<Item = [f32; 3]> + 'a {
-    positions
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .enumerate()
-        .flat_map(move |(face, &triangle)| {
-            let [mut a, mut b, mut c] = triangle.map(Vec3::from);
-            if let Some(deltas) = deltas {
-                let [da, db, dc] = deltas.as_chunks::<3>().0[face].map(Vec3::from);
-                a += da;
-                b += db;
-                c += dc;
-            }
-            let normal = (b - a).cross(c - a).normalize_or_zero().to_array();
-            [normal; 3]
-        })
 }
 
 fn check_tangent_work(

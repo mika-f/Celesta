@@ -1,4 +1,5 @@
 use celesta_plugin::{CustomMaterial, SceneShader, ShaderTexture, TextureRef};
+use std::mem::size_of;
 
 use crate::mtoon::{MtoonOverrides, texture_rows};
 
@@ -24,6 +25,12 @@ const SLOTS: [&str; 5] = [
     "occlusion",
     "emissive",
 ];
+const FLAT_NORMALS_OFFSET: usize = 11 * size_of::<f32>();
+
+pub(crate) fn use_flat_normals(params: &mut [u8]) {
+    params[FLAT_NORMALS_OFFSET..FLAT_NORMALS_OFFSET + size_of::<f32>()]
+        .copy_from_slice(&1.0_f32.to_le_bytes());
+}
 
 pub(crate) fn shader() -> SceneShader {
     SceneShader {
@@ -60,7 +67,7 @@ impl Pbr {
                 .map(|slot| slot.map(|slot| slot.texture))
                 .collect(),
             outline: None,
-            requires_tangents: self.normal_texture.is_some(),
+            requires_tangents: false,
         }
     }
 

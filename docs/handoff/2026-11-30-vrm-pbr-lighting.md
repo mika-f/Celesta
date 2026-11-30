@@ -12,9 +12,10 @@ reflections driven by the scene's ambient light. Base color and emissive
 textures are sRGB; metallic (B), roughness (G), occlusion (R), and normal
 textures are linear. PBR slots keep their individual texture transforms
 and sample the renderer's existing `TEXCOORD_0`. PBR normal maps honor
-authored tangents when normals are present, otherwise MikkTSpace uses
-glTF UV coordinates. PBR primitives without normals use flat face
-normals and corresponding morph normal deltas. Celesta still handles sidedness and
+authored tangents when present, or use MikkTSpace in glTF UV coordinates
+if only normals are present. PBR primitives without normals derive flat
+normals and normal-map axes from the final positions and UVs in the shader,
+keeping shared vertices and morph streams compact. Celesta handles sidedness and
 opaque, mask, and blend modes; glass uses alpha blending, not refraction
 or glTF transmission. The shader has no time-dependent state; VRM color,
 emission and base UV expression binds are packed from the original

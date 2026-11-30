@@ -140,6 +140,7 @@ pub(crate) struct DrawSource {
     /// Its morph weights with no expression: its node's `weights`, else its
     /// mesh's, else zeros, one per target.
     pub morph_weights: Vec<f32>,
+    flat_pbr: bool,
 }
 
 /// A glTF skin: its joints' nodes and inverse bind matrices.
@@ -517,13 +518,21 @@ impl VrmModel {
                     draw.node, draw.mesh, draw.primitive
                 )));
             }
-            let (overrides, params) = self
+            let (overrides, mut params) = self
                 .scene
                 .draws
                 .get(index)
                 .and_then(|info| materials.get(info.material))
                 .cloned()
                 .unwrap_or_default();
+            if draw.flat_pbr {
+                let material = self.scene.draws[index].material;
+                if let MaterialKind::Custom(custom) = &self.scene.materials[material].kind {
+                    crate::pbr::use_flat_normals(
+                        params.get_or_insert_with(|| custom.params.clone()),
+                    );
+                }
+            }
             draws.push(DrawState {
                 index,
                 visible: draw.visible,
@@ -1297,6 +1306,7 @@ fn read_draws(
                 visible: !hidden[index],
                 anchor,
                 morph_weights,
+                flat_pbr: primitive.shading.uses_flat_normals(&primitive.primitive),
             });
             draws.infos.push(DrawInfo {
                 geometry,
@@ -1763,7 +1773,15 @@ mod tests {
         assert!(scene.geometries[draw.geometry].tangents.is_some());
         for (material, normal) in [(2, true), (4, false)] {
             assert!(matches!(&scene.materials[material].kind,
-                MaterialKind::Custom(custom) if custom.shader == 1 && custom.requires_tangents == normal));
+                MaterialKind::Custom(custom) if custom.shader == 1 && !custom.requires_tangents));
+            assert_eq!(
+                model.pbr[material]
+                    .as_ref()
+                    .unwrap()
+                    .normal_texture
+                    .is_some(),
+                normal
+            );
         }
     }
 
@@ -1771,9 +1789,13 @@ mod tests {
     fn pbr_tangent_space_keeps_authored_tangents_and_generated_v_points_down() {
         // The PBR quad faces +Z, with U growing right and V growing down.
         for (normals, authored, expected) in [
-            (true, None, [1.0, 0.0, 0.0, -1.0]),
-            (true, Some([0.0, 1.0, 0.0, -1.0]), [0.0, 1.0, 0.0, -1.0]),
-            (false, Some([0.0, 1.0, 0.0, -1.0]), [1.0, 0.0, 0.0, -1.0]),
+            (true, None, Some([1.0, 0.0, 0.0, -1.0])),
+            (
+                true,
+                Some([0.0, 1.0, 0.0, -1.0]),
+                Some([0.0, 1.0, 0.0, -1.0]),
+            ),
+            (false, Some([0.0, 1.0, 0.0, -1.0]), None),
         ] {
             let vrm = SyntheticVrm {
                 normals,
@@ -1786,10 +1808,12 @@ mod tests {
             let cache = TempDir::new().unwrap();
             let model = VrmModel::load_slice(&bytes, cache.path()).unwrap();
             let scene = model.scene_model();
-            let tangents = scene.geometries[scene.draws[2].geometry]
-                .tangents
-                .as_ref()
-                .unwrap();
+            let tangents = scene.geometries[scene.draws[2].geometry].tangents.as_ref();
+            let Some(expected) = expected else {
+                assert!(tangents.is_none());
+                continue;
+            };
+            let tangents = tangents.unwrap();
             assert!(!tangents.is_empty());
             for &tangent in tangents {
                 assert!(
@@ -1804,41 +1828,32 @@ mod tests {
     }
 
     #[test]
-    fn pbr_box_without_normals_uses_flat_normals_for_the_base_and_morphs() {
-        let vrm = SyntheticVrm {
-            normals: false,
-            ..SyntheticVrm::avatar()
-        };
+    fn pbr_box_without_normals_uses_flat_shading_without_expanding_morphs() {
+        let vrm = SyntheticVrm::avatar();
         let bytes = vrm.glb_with(|root| {
             root["meshes"][0]["primitives"][0]["material"] = json!(2);
+            root["meshes"][0]["primitives"][0]["attributes"]
+                .as_object_mut()
+                .unwrap()
+                .remove("NORMAL");
         });
-        let model = load_glb(&bytes).unwrap();
+        let mut model = load_glb(&bytes).unwrap();
         let scene = model.scene_model();
         let cube = &scene.geometries[scene.draws[0].geometry];
-        assert_eq!(cube.positions.len(), 36);
-        for (face, axis) in [-Vec3::Z, Vec3::Z, -Vec3::X, Vec3::X, -Vec3::Y, Vec3::Y]
-            .into_iter()
-            .enumerate()
-        {
-            assert_eq!(cube.normals[6 * face..6 * face + 6], [axis.to_array(); 6]);
-        }
-        let target = &cube.targets[1];
-        assert!(target.normals.iter().any(|&delta| delta != [0.0; 3]));
-        for face in 0..12 {
-            let [a, b, c] = [0, 1, 2].map(|corner| {
-                let i = 3 * face + corner;
-                Vec3::from(cube.positions[i]) + Vec3::from(target.positions[i])
-            });
-            let face_normal = (b - a).cross(c - a).normalize();
-            for i in 3 * face..3 * face + 3 {
-                assert!(near(
-                    Vec3::from(cube.normals[i]) + Vec3::from(target.normals[i]),
-                    face_normal
-                ));
-            }
-        }
+        assert_eq!(cube.positions.len(), 8);
+        assert_eq!(cube.indices.len(), 36);
+        assert!(
+            cube.targets
+                .iter()
+                .all(|target| target.positions.len() == 8 && target.normals.is_empty())
+        );
         // The adjacent MToon primitive still reuses its shared vertices.
         assert_eq!(scene.geometries[scene.draws[1].geometry].positions.len(), 4);
+        assert_eq!(scene.draws[0].material, scene.draws[2].material);
+        let frame = rest(&mut model);
+        assert!(frame.draws[0].params.is_some());
+        assert!(frame.draws[1].params.is_none());
+        assert!(frame.draws[2].params.is_none());
     }
 
     #[test]

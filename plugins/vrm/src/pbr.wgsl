@@ -1,7 +1,7 @@
 struct Params {
     base_color: vec4f,
     factors: vec4f, // metallic, roughness, normal scale, occlusion strength
-    emissive: vec4f,
+    emissive: vec4f, // rgb emissive, w enables flat shading for this draw
     uv_rows: array<vec4f, 10>,
 };
 
@@ -51,7 +51,26 @@ fn material_fragment(fragment: Fragment) -> vec4f {
     let f0 = mix(vec3f(0.04), base.rgb, metallic);
     let diffuse = (1.0 - metallic) * base.rgb;
     var n = fragment.normal;
-    if params.factors.z != 0.0 {
+    if params.emissive.w != 0.0 {
+        let dx = dpdx(fragment.position);
+        let dy = dpdy(fragment.position);
+        // Framebuffer Y grows down; dy × dx points towards the viewer.
+        n = safe_normalize(cross(dy, dx));
+        n = select(-n, n, fragment.front_facing);
+        if params.factors.z != 0.0 {
+            let uv_x = dpdx(fragment.uv);
+            let uv_y = dpdy(fragment.uv);
+            let determinant = uv_x.x * uv_y.y - uv_x.y * uv_y.x;
+            if determinant != 0.0 {
+                let t = safe_normalize((dx * uv_y.y - dy * uv_x.y) * sign(determinant));
+                let v = (dy * uv_x.x - dx * uv_y.x) * sign(determinant);
+                let bitangent = cross(n, t);
+                let b = bitangent * sign(dot(bitangent, v));
+                let xy = packed.xy * params.factors.z;
+                n = safe_normalize(t * xy.x + b * xy.y + n * packed.z);
+            }
+        }
+    } else if params.factors.z != 0.0 {
         let t = safe_normalize(fragment.tangent.xyz - n * dot(n, fragment.tangent.xyz));
         let b = cross(n, t) * select(-1.0, 1.0, fragment.tangent.w > 0.0);
         let xy = packed.xy * params.factors.z;

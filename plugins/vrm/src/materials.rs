@@ -1984,7 +1984,7 @@ mod tests {
         let plain = unlit(&materials, 3).base_color_texture.as_ref().unwrap();
         assert_eq!((plain.texture, plain.transform), (0, None));
         let custom = custom(&materials, 2);
-        assert!(custom.requires_tangents);
+        assert!(!custom.requires_tangents);
         assert_eq!(
             custom.textures,
             [Some(3), Some(2), Some(1), Some(2), Some(3)]
