@@ -3,6 +3,9 @@ Celesta is a code-first video tool. Build animated scenes with React and TypeScr
 - **Start here →**\
   [Install Celesta.](/en/docs/installation/)\
   Download the app and open your first scene.
+- **Make a video →**\
+  [Make your first MP4.](/en/docs/first-video/)\
+  Change one line in the dialogue template and export.
 - **Then →**\
   [Your first composition.](/en/docs/react-compositions/)\
   A five-second React title card, start to finish.

@@ -8,7 +8,7 @@ import { showcase, showcaseExtraImages } from '../site/showcase-catalog.ts';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const locales = ['en', 'ja'];
 const slugs = [
-  'installation', 'create-project', 'preview', 'react-compositions',
+  'installation', 'create-project', 'preview', 'react-compositions', 'first-video',
   'animation', 'motion-toolkit', 'text-camera-lines', 'layout', 'text-fonts', 'media', 'dialogue', 'data', 'export',
   'reference',
   'math', 'math-noise', 'math-shaping', 'code', 'code-typing', 'voicevox', 'aivis-speech', 'sharevox', 'coeiroink', 'lottie', 'score',
@@ -38,7 +38,7 @@ function chapters(dir: string): Chapter[] {
 const docsDir = (locale: string) => join(root, 'content', locale, 'docs');
 const markdownFiles = (locale: string) => [join(docsDir(locale), 'index.md'), ...chapters(docsDir(locale)).map(chapter => chapter.path)];
 
-test('both locales have the same 30 chapters in the same groups', () => {
+test('both locales have the same 31 chapters in the same groups', () => {
   for (const locale of locales) {
     const found = chapters(docsDir(locale));
     assert.deepEqual(found.map(chapter => chapter.slug), slugs, `${locale} chapter order`);
