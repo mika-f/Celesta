@@ -20,7 +20,7 @@ Add `fonts-noto-cjk` for Japanese text.
 There is no Linux package of the `celesta` command yet, so build it from source. Use Rust 1.99.1, Node.js 26, and the pnpm version in the root `package.json` (12.17.0), as CI does:
 
 ```sh title="Build celesta"
-git clone https://github.com/mika-f/Celesta.git ~/celesta
+git clone https://github.com/celesta-studio/Celesta.git ~/celesta
 cd ~/celesta
 pnpm install --frozen-lockfile
 pnpm run build:runtime
@@ -177,4 +177,4 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$HOME/qs/film:/work" -w /work \
   export --react film.tsx film.mov --json
 ```
 
-The image is based on Ubuntu 26.04, so its plugins need nothing from the host's glibc. The [Linux container README](https://github.com/mika-f/Celesta/blob/main/packaging/linux/README.md#unified-cli) has more examples.
+The image is based on Ubuntu 26.04, so its plugins need nothing from the host's glibc. The [Linux container README](https://github.com/celesta-studio/Celesta/blob/main/packaging/linux/README.md#unified-cli) has more examples.

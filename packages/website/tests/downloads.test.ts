@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { downloadLinks } from '../site/downloads.ts';
 
-const latest = 'https://github.com/mika-f/Celesta/releases/latest';
+const latest = 'https://github.com/celesta-studio/Celesta/releases/latest';
 
 test('defaults to the latest release', () => {
   assert.deepEqual(downloadLinks({}), { all: latest, macOS: latest, Windows: latest });

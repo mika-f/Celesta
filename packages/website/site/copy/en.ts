@@ -87,7 +87,7 @@ export const en = {
     theDesktopAppShipsWithRuntimeAndMedia: 'The desktop app ships with the React runtime, Node.js, and media plugins, so there is nothing else to install. Celesta is in active development; bug reports and ideas are welcome on GitHub.',
     setup: 'Setup',
     installTheApp: 'Install the app.',
-    packagesAreAvailableForMacosAndWindows: 'Packages are available for macOS and Windows.',
+    packagesAreAvailableForMacosAndWindows: 'Desktop packages are available for macOS (Apple Silicon) and Windows (x64); a Linux x64 headless CLI archive is also on Releases.',
     writeAComposition: 'Write a composition.',
     createProjectOrSingleFile: (s0: Slot) => h(Fragment, null, 'Create a project from a template, or start with a single ', s0(), ' file in any folder.'),
     openPreviewExport: 'Open, preview, export.',

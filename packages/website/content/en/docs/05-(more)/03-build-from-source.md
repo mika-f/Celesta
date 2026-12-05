@@ -84,7 +84,7 @@ target OS and architecture; cross-compiles cannot bypass the check.
 ## 2. Get the source
 
 ```sh title="Clone Celesta"
-git clone https://github.com/mika-f/Celesta.git celesta
+git clone https://github.com/celesta-studio/Celesta.git celesta
 cd celesta
 ```
 

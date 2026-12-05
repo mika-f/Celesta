@@ -105,4 +105,4 @@ const comments = tokenizeCode(source, 'ts').filter((token) => token.type === 'co
 - プロポーショナルフォントでの配置は保証されません。
 - 空行は `Text` レイヤーを作りませんが、行の高さは保ちます。
 
-ブラウザ対応は [Issue 100](https://github.com/mika-f/Celesta/issues/100) で追跡しています。
+ブラウザ対応は [Issue 100](https://github.com/celesta-studio/Celesta/issues/100) で追跡しています。

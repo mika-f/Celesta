@@ -44,7 +44,7 @@ celesta export --react first-scene.tsx --frame 0 frame.png
 celesta export --react first-scene.tsx output.mov
 ```
 
-Linux の Docker イメージでは、これらのサブコマンドをイメージ名の直後に指定します。[Docker で統合 CLI を使う手順](https://github.com/mika-f/Celesta/blob/main/packaging/linux/README.md#unified-cli)も参照してください。
+Linux の Docker イメージでは、これらのサブコマンドをイメージ名の直後に指定します。[Docker で統合 CLI を使う手順](https://github.com/celesta-studio/Celesta/blob/main/packaging/linux/README.md#unified-cli)も参照してください。
 
 `celesta info` は描画せずにサイズ、フレームレート、長さ、React コンポジションを表示します。`celesta export` には `--list-components --check` を含め、単体のエクスポーターと同じ引数を渡せます。`celesta-exporter` と Docker イメージの既定のエントリポイントも、従来の引数のまま使えます。
 
@@ -605,7 +605,7 @@ cargo run -p celesta-exporter --release -- --react --driver vulkan packages/cli/
 
 最小構成のコンテナにはフォントがないことがあり、少なくとも 1 つなければテキストは描けません。`fonts-dejavu-core`（日本語には `fonts-noto-cjk`）などをインストールするか、`<Font>` でファイルを読み込んでください。
 
-ソフトウェア描画では、RGB から YUV への変換はエンコーダーが行います。そのほうが描画側で変換するより速いためです。`--render-quality draft` はタイミング確認には速いですが、ピクセル確認には不向きです。自分で Celesta をビルドせずコンテナから書き出すには、ルートで [Linux コンテナイメージ](https://github.com/mika-f/Celesta/tree/main/packaging/linux)を作り、`/work` にマウントするプロジェクトのフォルダから実行します。`--user` で出力の所有者を root ではなく自分にします。
+ソフトウェア描画では、RGB から YUV への変換はエンコーダーが行います。そのほうが描画側で変換するより速いためです。`--render-quality draft` はタイミング確認には速いですが、ピクセル確認には不向きです。自分で Celesta をビルドせずコンテナから書き出すには、ルートで [Linux コンテナイメージ](https://github.com/celesta-studio/Celesta/tree/main/packaging/linux)を作り、`/work` にマウントするプロジェクトのフォルダから実行します。`--user` で出力の所有者を root ではなく自分にします。
 
 ```sh title="コンテナイメージをビルド"
 docker build -f packaging/linux/Dockerfile -t celesta-exporter .

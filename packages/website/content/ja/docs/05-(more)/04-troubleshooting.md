@@ -76,4 +76,4 @@ Celesta は React コンポジションのランタイムと標準出力を通�
 
 OS、再現手順、正確なエラーメッセージを添えて Issue を作成してください。可能なら小さなプロジェクトと、共有できるメディアも添えてください。
 
-[GitHub で問題を報告 ↗](https://github.com/mika-f/Celesta/issues)
+[GitHub で問題を報告 ↗](https://github.com/celesta-studio/Celesta/issues)

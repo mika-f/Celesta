@@ -19,6 +19,6 @@
 
 リポジトリの `packages/cli/examples` には、テキスト、アニメーション、配置、台詞、口パク、編集可能なプロパティなどのシーンがあります。ソースのアーカイブをダウンロードして展開し、インストール済みのアプリの **File → Open…** から対応しているエントリファイルを開きます。ソースのビルドは不要です。
 
-[GitHub ですべてのサンプルを見る ↗](https://github.com/mika-f/Celesta/tree/main/packages/cli/examples)
+[GitHub ですべてのサンプルを見る ↗](https://github.com/celesta-studio/Celesta/tree/main/packages/cli/examples)
 
 [Web エディターを開き](/ja/#playground)、単一ファイルの `.tsx` コンポジションを編集・インポートして、プレビューと MP4 書き出しを試すこともできます。Celesta で編集を続けるにはソースをダウンロードしてください。

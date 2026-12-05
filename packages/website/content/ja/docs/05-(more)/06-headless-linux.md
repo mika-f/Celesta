@@ -20,7 +20,7 @@ sudo apt-get install -y --no-install-recommends \
 `celesta` コマンドの Linux 向けパッケージはまだないので、ソースからビルドします。CI と同じく Rust 1.99.1、Node.js 26、ルートの `package.json` にある pnpm（12.17.0）を使います。
 
 ```sh title="celesta をビルド"
-git clone https://github.com/mika-f/Celesta.git ~/celesta
+git clone https://github.com/celesta-studio/Celesta.git ~/celesta
 cd ~/celesta
 pnpm install --frozen-lockfile
 pnpm run build:runtime
@@ -177,4 +177,4 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$HOME/qs/film:/work" -w /work \
   export --react film.tsx film.mov --json
 ```
 
-イメージは Ubuntu 26.04 をベースにしているため、イメージ内のプラグインはホストの glibc に依存しません。ほかの例は [Linux コンテナの README](https://github.com/mika-f/Celesta/blob/main/packaging/linux/README.md#unified-cli) にあります。
+イメージは Ubuntu 26.04 をベースにしているため、イメージ内のプラグインはホストの glibc に依存しません。ほかの例は [Linux コンテナの README](https://github.com/celesta-studio/Celesta/blob/main/packaging/linux/README.md#unified-cli) にあります。

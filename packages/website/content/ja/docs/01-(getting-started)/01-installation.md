@@ -16,7 +16,7 @@ FFmpeg のビルド構成のうち、アプリに同梱されるのは**標準�
 ::::tabs[インストール先の OS]{default="macOS"}
 :::tab[macOS]
 
-1. Apple Silicon では `macos-arm64.dmg`、Intel Mac では `macos-x64.dmg` を選びます。完全なファイル名にはリリースのバージョンが含まれます。
+1. Apple Silicon 向けの `macos-arm64.dmg` をダウンロードします。完全なファイル名にはリリースのバージョンが含まれます。リリース配布には Intel Mac（`x64`）向け DMG は含まれないため、Intel Mac の場合は[ソースからビルド](/ja/docs/build-from-source/)をご覧ください。
 2. ディスクイメージを開き、**Celesta** を **Applications** にドラッグします。
 3. ディスクイメージを取り出し、Applications から Celesta を開きます。
 

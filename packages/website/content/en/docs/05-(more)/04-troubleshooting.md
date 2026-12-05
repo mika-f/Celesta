@@ -76,4 +76,4 @@ Try --driver auto, or choose an API supported by your platform and GPU. DX12 is 
 
 Open an issue with your operating system, reproduction steps, and the exact error message. Include a small project and media you have permission to share when possible.
 
-[Report a problem on GitHub ↗](https://github.com/mika-f/Celesta/issues)
+[Report a problem on GitHub ↗](https://github.com/celesta-studio/Celesta/issues)

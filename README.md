@@ -5,10 +5,11 @@ TypeScript, combining video, images, text, shapes, and audio. Preview your work
 in the Celesta desktop app and export it as MP4, transparent MOV or WebM, or
 PNG, JPEG, or WebP frames.
 
+**[Try in Browser](https://celesta.natsuneko.cat/en/#playground)** ·
 **[Website](https://celesta.natsuneko.cat/)** ·
 **[Documentation](https://celesta.natsuneko.cat/en/docs/)** ·
 **[日本語ドキュメント](https://celesta.natsuneko.cat/ja/docs/)** ·
-**[Download](https://github.com/mika-f/Celesta/releases/latest)** ·
+**[Download](https://github.com/celesta-studio/Celesta/releases/latest)** ·
 **[Showcase](https://celesta.natsuneko.cat/en/showcase/)**
 
 Celesta is under active development. The official website includes a browser
@@ -42,14 +43,27 @@ contains the projects and their setup instructions.
 
 ## Get started
 
+Want to try Celesta without installing anything? Open the
+[browser playground](https://celesta.natsuneko.cat/en/#playground)
+([日本語](https://celesta.natsuneko.cat/ja/#playground)) or edit a live project
+in the [showcase](https://celesta.natsuneko.cat/en/showcase/) (browser previews
+are silent; use the desktop app for synced audio, PSD portraits, and full native
+export).
+
+For the desktop app:
+
 1. [Download and install Celesta](https://celesta.natsuneko.cat/en/docs/installation/)
-   for macOS or Windows. The packages include the React runtime, Node.js, and
-   media dependencies.
+   for macOS (Apple Silicon) or Windows (x64). The packages include the React
+   runtime, Node.js, and media dependencies.
 2. Choose **File › Create New Project…**, pick a template, and select a folder.
 3. Edit the generated `film.tsx` in your text editor. Save to reload the preview,
    then choose **Export…** to write a video.
 
-For Linux, follow the [source-build guide](https://celesta.natsuneko.cat/en/docs/build-from-source/)
+For Linux x64 headless rendering, download the `Celesta-<version>-linux-x64.tar.gz`
+CLI/exporter archive from [Releases](https://github.com/celesta-studio/Celesta/releases/latest)
+(see [Installation](https://celesta.natsuneko.cat/en/docs/installation/)). For
+the Linux desktop editor or containerized runs, follow the
+[source-build guide](https://celesta.natsuneko.cat/en/docs/build-from-source/)
 or use the [headless container](packaging/linux/README.md).
 
 The website documents the complete workflow:
@@ -69,7 +83,7 @@ Install the [Celesta Agent Skill](skills/celesta) to teach coding agents such
 as Claude Code and Codex to write, inspect, and export compositions:
 
 ```sh
-npx skills add mika-f/celesta
+npx skills add celesta-studio/celesta
 ```
 
 The desktop packages also ship `Celesta-mcp`, an MCP server for project
@@ -99,7 +113,7 @@ a lossless test codec instead. The FFmpeg
 executable alone is insufficient; FFmpeg 9 and later are not supported yet.
 
 ```sh
-git clone https://github.com/mika-f/Celesta.git celesta
+git clone https://github.com/celesta-studio/Celesta.git celesta
 cd celesta
 pnpm install
 pnpm run build:runtime
@@ -165,10 +179,13 @@ packaging guide.
 
 ## Report a problem
 
-[Open an issue](https://github.com/mika-f/Celesta/issues) with your operating
-system, steps to reproduce the problem, and any error message. If possible,
-include a small project that reproduces it, along with media you have permission
-to share.
+[Open an issue](https://github.com/celesta-studio/Celesta/issues) for bug
+reports with your operating system, steps to reproduce the problem, and any
+error message. If possible, include a small project that reproduces it, along
+with media you have permission to share.
+
+For questions, feature ideas, or sharing what you made with Celesta, use
+[GitHub Discussions](https://github.com/celesta-studio/Celesta/discussions).
 
 ## License
 
@@ -186,7 +203,7 @@ Of the FFmpeg builds, app packages ship only `ffmpeg`, a standard LGPL build
 for decoding, ProRes, VP9, AAC, Opus, PCM and muxing (libopus and libvpx
 are BSD licensed, so the build stays LGPL). The one optional encoder,
 `ffmpeg-x264`, is a separate ZIP download on the
-[release page](https://github.com/mika-f/Celesta/releases/latest), needed for
+[release page](https://github.com/celesta-studio/Celesta/releases/latest), needed for
 H.264 encoding on Linux outside the [Docker image](packaging/linux/README.md),
 which bundles both plugins. When installing the ZIP, copy the extracted plugin
 folder into the user plugin folder and allow it in Celesta; see the

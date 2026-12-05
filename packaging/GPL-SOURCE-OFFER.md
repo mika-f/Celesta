@@ -2,7 +2,7 @@
 
 Celesta's own source code is licensed under MIT OR Apache-2.0 (see
 `LICENSE-MIT` and `LICENSE-APACHE`, at the repository's root and beside this
-file in a package) and is always available at <https://github.com/mika-f/celesta>.
+file in a package) and is always available at <https://github.com/celesta-studio/Celesta>.
 
 Celesta's own executables link no FFmpeg. The standard app packages include
 only the LGPL `ffmpeg` plugin. The separately downloadable `ffmpeg-x264`
@@ -36,7 +36,7 @@ This offer is valid for at least three years from the date you received the
 release, for anyone who possesses that release in object/executable form.
 
 To request source under this offer, open an issue at
-<https://github.com/mika-f/celesta/issues> naming the release version (from
+<https://github.com/celesta-studio/Celesta/issues> naming the release version (from
 the plugin ZIP filename or its `celesta-plugin.json`) and the
 platform (Windows, macOS or Linux). For a Docker image, also include its tag
 and digest if available, and the recorded native source-package version.

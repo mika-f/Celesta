@@ -1,1 +1,1 @@
-export const repository = 'https://github.com/mika-f/Celesta';
+export const repository = 'https://github.com/celesta-studio/Celesta';

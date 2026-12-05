@@ -1,6 +1,6 @@
 # @celesta.studio/web
 
-Browser runtime for [Celesta](https://github.com/mika-f/Celesta) React compositions. It compiles a self-contained TSX source string in a dedicated Web Worker, evaluates frames with Celesta's React renderer, draws `Scene` data on Canvas, and exports H.264/AAC MP4 with WebCodecs.
+Browser runtime for [Celesta](https://github.com/celesta-studio/Celesta) React compositions. It compiles a self-contained TSX source string in a dedicated Web Worker, evaluates frames with Celesta's React renderer, draws `Scene` data on Canvas, and exports H.264/AAC MP4 with WebCodecs.
 
 ## Install
 

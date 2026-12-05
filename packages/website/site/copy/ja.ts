@@ -86,7 +86,7 @@ export const ja: Copy = {
     theDesktopAppShipsWithRuntimeAndMedia: 'アプリには React ランタイム、Node.js、メディアプラグインが含まれているので、別途インストールする必要はありません。Celesta は現在も開発を進めています。不具合の報告や機能の提案は GitHub で受け付けています。',
     setup: 'セットアップ',
     installTheApp: 'アプリをインストール。',
-    packagesAreAvailableForMacosAndWindows: 'macOS 版と Windows 版をダウンロードできます。',
+    packagesAreAvailableForMacosAndWindows: 'macOS（Apple Silicon）版と Windows（x64）版のデスクトップアプリのほか、Linux x64 向けヘッドレス CLI アーカイブをリリースページで配布しています。',
     writeAComposition: '動画のコードを書く。',
     createProjectOrSingleFile: (s0: Slot) => h(Fragment, null, 'テンプレートからプロジェクトを作るか、好きなフォルダに ', s0(), ' ファイルを 1 つ用意します。'),
     openPreviewExport: '確認して、MP4 に書き出す。',

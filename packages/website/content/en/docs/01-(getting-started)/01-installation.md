@@ -20,7 +20,7 @@ Linux H.264/MP4 needs the separate **ffmpeg-x264** download. See
 ::::tabs[Installation platform]{default="macOS"}
 :::tab[macOS]
 
-1. Choose the `macos-arm64.dmg` package for Apple Silicon, or `macos-x64.dmg` for an Intel Mac. The full filename includes the release version.
+1. Download the `macos-arm64.dmg` package (Apple Silicon). The full filename includes the release version. Release builds do not include an Intel Mac (`x64`) DMG; on an Intel Mac, see [Build from source](/en/docs/build-from-source/).
 2. Open the disk image and drag **Celesta** into **Applications**.
 3. Eject the disk image, then open Celesta from Applications.
 

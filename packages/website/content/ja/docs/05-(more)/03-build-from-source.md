@@ -59,7 +59,7 @@ export FFMPEG_X264_PKG_CONFIG_PATH="$PWD/plugins/target/ffmpeg/x264/lib/pkgconfi
 ## 2. ソースを取得する
 
 ```sh title="Celesta をクローン"
-git clone https://github.com/mika-f/Celesta.git celesta
+git clone https://github.com/celesta-studio/Celesta.git celesta
 cd celesta
 ```
 
