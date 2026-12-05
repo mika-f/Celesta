@@ -146,6 +146,8 @@ pub struct SyntheticVrm {
     pub normals: bool,
     /// Every `TEXCOORD_0` at the same point.
     pub flat_uvs: bool,
+    /// An authored `TANGENT` on all vertices of the quad.
+    pub quad_tangent: Option<[f32; 4]>,
     /// The Body box vertices' weight on their second joint slot, which names
     /// joint 99 of a 3-joint skin; the first slot keeps the rest.
     pub slot1_weight: f32,
@@ -172,6 +174,7 @@ impl SyntheticVrm {
             spec_version: "1.0".into(),
             omit_bone: None,
             normals: true,
+            quad_tangent: None,
             flat_uvs: false,
             slot1_weight: 0.0,
             meta: json!({
@@ -407,6 +410,12 @@ impl SyntheticVrm {
             "TEXCOORD_0".into(),
             bin.floats(&quad_uvs, "VEC2", false).into(),
         );
+        if let Some(tangent) = self.quad_tangent {
+            quad.insert(
+                "TANGENT".into(),
+                bin.floats(&[tangent; 4], "VEC4", false).into(),
+            );
+        }
         let quad_indices = bin.shorts(&[[0], [1], [3], [0], [3], [2]], "SCALAR");
 
         let inverse_binds: Vec<[f32; 16]> = JOINTS

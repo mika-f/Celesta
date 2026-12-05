@@ -337,7 +337,10 @@ pub(crate) fn invalid(mtoon: &Mtoon, textures: usize) -> Option<String> {
 /// offsets coordinates as `KHR_texture_transform`'s sample code does, with
 /// the offset and scale `overrides` names in place of the texture's. A
 /// rotation turns `(1, 0)` toward `(0, 1)`.
-fn texture_rows(texture: Option<&TextureRef>, overrides: &MtoonOverrides) -> ([f32; 4], [f32; 4]) {
+pub(crate) fn texture_rows(
+    texture: Option<&TextureRef>,
+    overrides: &MtoonOverrides,
+) -> ([f32; 4], [f32; 4]) {
     let transform = texture.and_then(|texture| texture.transform);
     let (offset, rotation, scale) = transform.map_or(([0.0; 2], 0.0, [1.0; 2]), |transform| {
         (transform.offset, transform.rotation, transform.scale)

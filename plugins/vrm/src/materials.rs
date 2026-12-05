@@ -7,15 +7,14 @@
 //!   `renderQueueOffsetNumber` as the blend's depth write and queue offset;
 //!   opaque and masked ones drop them, as UniVRM does.
 //! - `KHR_materials_unlit` is unlit: the base color times its texture.
-//! - Any other material is glTF PBR, which Celesta does not shade yet: it is
-//!   drawn unlit with its base color and base color texture, and the model
-//!   names those its draws use in one `info` notice.
+//! - Any other material is glTF PBR, drawn with the plugin's
+//!   metallic-roughness shader (see `pbr`).
 //!
 //! Materials keep glTF's indices, unused ones too, so expression binds can
 //! name them. Every slot samples `TEXCOORD_0` whatever its `texCoord`, as
-//! UniVRM does, and only the base color texture's `KHR_texture_transform`
-//! is kept: it moves every texture but the matcap and the outline width, as
-//! UniVRM's single `_MainTex_ST` does.
+//! UniVRM does. For MToon, the base color texture's `KHR_texture_transform`
+//! moves every texture but the matcap and the outline width, as UniVRM's
+//! single `_MainTex_ST` does. PBR keeps each slot's transform.
 //!
 //! Images are not decoded here. Each PNG, JPEG, or WebP image a slot uses
 //! is written once to a cache directory under its content's SHA-256 and
@@ -28,6 +27,7 @@
 use crate::document::{Document, LoadError};
 use crate::mtoon::{self, Mtoon, OutlineWidthMode, ScaledTextureSlot, TextureSlot};
 use crate::notices::Warnings;
+use crate::pbr::{self, Pbr};
 use crate::texture_cache::{self, CacheLock};
 use base64::Engine as _;
 use celesta_plugin::{
@@ -76,10 +76,7 @@ pub(crate) struct Materials {
     pub textures: Vec<SceneTexture>,
     pub materials: Vec<Material>,
     pub notices: Vec<Notice>,
-    /// The glTF PBR materials drawn as unlit base colour, by index, with
-    /// their names (`material {i}` without one): the model names those its
-    /// draws use in one notice.
-    pub pbr: Vec<(usize, String)>,
+    pub pbr: Vec<Option<Pbr>>,
     /// By material: its base color texture's transform, which texture
     /// transform binds start from. `None` without a base color texture,
     /// or when that texture's image cannot be read.
@@ -87,7 +84,7 @@ pub(crate) struct Materials {
     /// By material: an MToon material's parameters, which its custom
     /// material carries packed.
     pub mtoon: Vec<Option<Mtoon>>,
-    /// The MToon shader when a material is MToon, else nothing.
+    /// The shaders used by the model's custom materials.
     pub shaders: Vec<SceneShader>,
 }
 
@@ -98,6 +95,7 @@ const MTOON_SHADER: usize = 0;
 enum Kind {
     Unlit(UnlitMaterial),
     Mtoon(Box<Mtoon>),
+    Pbr(Box<Pbr>),
 }
 
 /// The cache directory's own name.
@@ -231,7 +229,6 @@ pub(crate) fn materials(document: &Document, cache: &Path) -> Result<Materials, 
     };
     let mut read = Vec::new();
     let mut base_transforms = Vec::new();
-    let mut pbr = Vec::new();
     for material in document.gltf.materials() {
         let index = material.index().unwrap_or(read.len());
         let at = At {
@@ -239,21 +236,12 @@ pub(crate) fn materials(document: &Document, cache: &Path) -> Result<Materials, 
             name: material.name(),
         };
         let (alpha_mode, kind, transform) = reader.material(&material, &at)?;
-        match &kind {
+        if let Kind::Mtoon(mtoon) = &kind {
             // Celesta sees only the packed parameters, so the plugin checks
             // them.
-            Kind::Mtoon(mtoon) => {
-                if let Some(reason) = mtoon::invalid(mtoon, reader.keys.len()) {
-                    return Err(LoadError::Invalid(format!("{at}: {reason}")));
-                }
+            if let Some(reason) = mtoon::invalid(mtoon, reader.keys.len()) {
+                return Err(LoadError::Invalid(format!("{at}: {reason}")));
             }
-            Kind::Unlit(_) if !material.unlit() => pbr.push((
-                index,
-                material
-                    .name()
-                    .map_or_else(|| format!("material {index}"), str::to_owned),
-            )),
-            Kind::Unlit(_) => {}
         }
         read.push((alpha_mode, material.double_sided(), kind));
         base_transforms.push(transform);
@@ -307,15 +295,33 @@ pub(crate) fn materials(document: &Document, cache: &Path) -> Result<Materials, 
         })
         .collect();
 
-    // MToon's parameters read the scene textures' samplers.
+    let mut shaders = Vec::new();
+    if read
+        .iter()
+        .any(|(_, _, kind)| matches!(kind, Kind::Mtoon(_)))
+    {
+        shaders.push(mtoon::shader());
+    }
+    let pbr_shader = shaders.len();
+    if read.iter().any(|(_, _, kind)| matches!(kind, Kind::Pbr(_))) {
+        shaders.push(pbr::shader());
+    }
+
     let mut materials = Vec::with_capacity(read.len());
     let mut mtoons = Vec::with_capacity(read.len());
+    let mut pbrs = Vec::with_capacity(read.len());
     for (alpha_mode, double_sided, kind) in read {
-        let (kind, mtoon) = match kind {
-            Kind::Unlit(unlit) => (MaterialKind::Unlit(unlit), None),
+        let (kind, mtoon, pbr) = match kind {
+            Kind::Unlit(unlit) => (MaterialKind::Unlit(unlit), None, None),
             Kind::Mtoon(mtoon) => (
                 MaterialKind::Custom(mtoon::custom_material(&mtoon, MTOON_SHADER, &textures)),
                 Some(*mtoon),
+                None,
+            ),
+            Kind::Pbr(pbr) => (
+                MaterialKind::Custom(pbr.custom_material(pbr_shader)),
+                None,
+                Some(*pbr),
             ),
         };
         materials.push(Material {
@@ -324,17 +330,13 @@ pub(crate) fn materials(document: &Document, cache: &Path) -> Result<Materials, 
             kind,
         });
         mtoons.push(mtoon);
+        pbrs.push(pbr);
     }
-    let shaders = if mtoons.iter().any(Option::is_some) {
-        vec![mtoon::shader()]
-    } else {
-        Vec::new()
-    };
     Ok(Materials {
         textures,
         materials,
         notices,
-        pbr,
+        pbr: pbrs,
         base_transforms,
         mtoon: mtoons,
         shaders,
@@ -470,27 +472,8 @@ impl<'d> Reader<'d> {
         };
         let pbr = material.pbr_metallic_roughness();
         let base_color = at.finite("baseColorFactor", pbr.base_color_factor())?;
-        let base_color_texture = match pbr.base_color_texture() {
-            Some(info) => {
-                let transform = info
-                    .texture_transform()
-                    .map(|transform| {
-                        let [x, y] = at.finite("KHR_texture_transform", transform.offset())?;
-                        let [rotation] =
-                            at.finite("KHR_texture_transform", [transform.rotation()])?;
-                        let [u, v] = at.finite("KHR_texture_transform", transform.scale())?;
-                        Ok::<_, LoadError>(TextureTransform {
-                            offset: [x, y],
-                            rotation,
-                            scale: [u, v],
-                        })
-                    })
-                    .transpose()?;
-                self.slot(at, info.texture().index(), ColorSpace::Srgb)?
-                    .map(|texture| TextureRef { texture, transform })
-            }
-            None => None,
-        };
+        let base_color_texture =
+            self.texture_ref(at, pbr.base_color_texture(), ColorSpace::Srgb)?;
         let transform = base_color_texture
             .as_ref()
             .and_then(|texture| texture.transform);
@@ -506,13 +489,127 @@ impl<'d> Reader<'d> {
                     ..Mtoon::default()
                 },
             )?)),
-            // KHR_materials_unlit, and glTF PBR drawn as its base color.
-            None => Kind::Unlit(UnlitMaterial {
+            None if material.unlit() => Kind::Unlit(UnlitMaterial {
                 base_color,
                 base_color_texture,
             }),
+            None => Kind::Pbr(Box::new(self.pbr(
+                material,
+                at,
+                base_color,
+                base_color_texture,
+            )?)),
         };
         Ok((alpha_mode, kind, transform))
+    }
+
+    fn pbr(
+        &mut self,
+        material: &gltf::Material<'d>,
+        at: &At,
+        base_color: [f32; 4],
+        base_texture: Option<TextureRef>,
+    ) -> Result<Pbr, LoadError> {
+        use ColorSpace::{Linear, Srgb};
+
+        let pbr = material.pbr_metallic_roughness();
+        let [metallic] = at.finite("metallicFactor", [pbr.metallic_factor()])?;
+        let [roughness] = at.finite("roughnessFactor", [pbr.roughness_factor()])?;
+        let metallic_roughness_texture =
+            self.texture_ref(at, pbr.metallic_roughness_texture(), Linear)?;
+        let mut normal_texture = None;
+        let mut normal_scale = 1.0;
+        if let Some(normal) = material.normal_texture() {
+            [normal_scale] = at.finite("normalTexture.scale", [normal.scale()])?;
+            normal_texture = self.linear_texture_ref(
+                at,
+                normal.texture().index(),
+                normal.extension_value("KHR_texture_transform"),
+            )?;
+        }
+        let mut occlusion_texture = None;
+        let mut occlusion_strength = 1.0;
+        if let Some(occlusion) = material.occlusion_texture() {
+            [occlusion_strength] =
+                at.finite("occlusionTexture.strength", [occlusion.strength()])?;
+            occlusion_texture = self.linear_texture_ref(
+                at,
+                occlusion.texture().index(),
+                occlusion.extension_value("KHR_texture_transform"),
+            )?;
+        }
+        let strength = match material.emissive_strength() {
+            Some(strength) => strength,
+            None => emissive_multiplier(material, at)?,
+        };
+        let emissive = at.finite(
+            "emissiveFactor",
+            material.emissive_factor().map(|value| value * strength),
+        )?;
+        let emissive_texture = self.texture_ref(at, material.emissive_texture(), Srgb)?;
+        Ok(Pbr {
+            base_color,
+            metallic,
+            roughness,
+            normal_scale,
+            occlusion_strength,
+            emissive,
+            base_texture,
+            metallic_roughness_texture,
+            normal_texture,
+            occlusion_texture,
+            emissive_texture,
+        })
+    }
+
+    fn texture_ref(
+        &mut self,
+        at: &At,
+        info: Option<gltf::texture::Info<'d>>,
+        color_space: ColorSpace,
+    ) -> Result<Option<TextureRef>, LoadError> {
+        let Some(info) = info else {
+            return Ok(None);
+        };
+        let transform = info
+            .texture_transform()
+            .map(|transform| {
+                texture_transform(
+                    at,
+                    transform.offset(),
+                    transform.rotation(),
+                    transform.scale(),
+                )
+            })
+            .transpose()?;
+        Ok(self
+            .slot(at, info.texture().index(), color_space)?
+            .map(|texture| TextureRef { texture, transform }))
+    }
+
+    fn linear_texture_ref(
+        &mut self,
+        at: &At,
+        index: usize,
+        extension: Option<&serde_json::Value>,
+    ) -> Result<Option<TextureRef>, LoadError> {
+        let transform = extension
+            .map(|value| {
+                let transform: json::extensions::texture::TextureTransform =
+                    serde_json::from_value(value.clone()).map_err(|error| {
+                        LoadError::Invalid(format!("{at}: invalid KHR_texture_transform: {error}"))
+                    })?;
+                texture_transform(
+                    at,
+                    transform.offset.0,
+                    transform.rotation.0,
+                    transform.scale.0,
+                )
+            })
+            .transpose()?;
+        Ok(self
+            .slot(at, index, ColorSpace::Linear)?
+            .map(|texture| TextureRef { texture, transform }))
     }
 
     /// `VRMC_materials_mtoon` on top of `out`, which has the base color.
@@ -844,6 +941,22 @@ impl<'d> Reader<'d> {
 }
 
 /// A glTF sampler as Celesta samples it.
+fn texture_transform(
+    at: &At,
+    offset: [f32; 2],
+    rotation: f32,
+    scale: [f32; 2],
+) -> Result<TextureTransform, LoadError> {
+    let offset = at.finite("KHR_texture_transform", offset)?;
+    let [rotation] = at.finite("KHR_texture_transform", [rotation])?;
+    let scale = at.finite("KHR_texture_transform", scale)?;
+    Ok(TextureTransform {
+        offset,
+        rotation,
+        scale,
+    })
+}
+
 fn scene_sampler(json: &json::texture::Sampler) -> Sampler {
     use json::texture::{MagFilter, MinFilter, WrappingMode};
     let wrap = |mode: &json::validation::Checked<WrappingMode>| match mode {
@@ -1146,7 +1259,7 @@ mod tests {
     #[test]
     fn mtoon_materials_share_one_shader() {
         let (materials, _cache) = load(&SyntheticVrm::avatar());
-        assert_eq!(materials.shaders, [mtoon::shader()]);
+        assert_eq!(materials.shaders, [mtoon::shader(), pbr::shader()]);
         let (body, hair) = (custom(&materials, 0), custom(&materials, 1));
         assert_eq!((body.shader, hair.shader), (0, 0));
         // Only Body has a normal texture.
@@ -1165,9 +1278,10 @@ mod tests {
         assert_eq!(materials.mtoon[2], None);
         assert_eq!(materials.mtoon[3], None);
 
-        // A model without MToon brings no shader.
+        // A model of unlit materials brings no shader.
         let (materials, _cache) = load_with(&SyntheticVrm::avatar(), |root| {
-            for material in 0..2 {
+            for material in 0..3 {
+                root["materials"][material]["extensions"]["KHR_materials_unlit"] = json!({});
                 root["materials"][material]["extensions"]
                     .as_object_mut()
                     .unwrap()
@@ -1232,13 +1346,13 @@ mod tests {
     }
 
     #[test]
-    fn pbr_is_drawn_unlit_with_a_notice() {
+    fn pbr_uses_gltf_defaults_and_unlit_stays_unlit() {
         let (materials, _cache) = load(&SyntheticVrm::avatar());
-        assert_eq!(unlit(&materials, 2).base_color, [0.5, 0.5, 0.5, 1.0]);
+        let pbr = materials.pbr[2].as_ref().unwrap();
+        assert_eq!(pbr.base_color, [0.5, 0.5, 0.5, 1.0]);
+        assert_eq!((pbr.metallic, pbr.roughness), (1.0, 1.0));
         assert_eq!(unlit(&materials, 3).base_color, [0.0, 1.0, 0.0, 1.0]);
-        // The model, which knows which materials its draws use, names them.
         assert!(materials.notices.is_empty(), "{:?}", materials.notices);
-        assert_eq!(materials.pbr, [(2, "Pbr".to_string())]);
     }
 
     #[test]
@@ -1839,7 +1953,19 @@ mod tests {
                 "index": 2,
                 "extensions": { "KHR_texture_transform": { "scale": [2.0, 2.0], "rotation": 0.5 } },
             });
-            root["materials"][2]["normalTexture"] = json!({ "index": 1 });
+            let material = &mut root["materials"][2];
+            material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = json!({ "index": 2 });
+            material["pbrMetallicRoughness"]["metallicFactor"] = json!(0.25);
+            material["pbrMetallicRoughness"]["roughnessFactor"] = json!(0.75);
+            material["normalTexture"] = json!({
+                "index": 1, "scale": 0.5,
+                "extensions": { "KHR_texture_transform": { "offset": [0.25, 0.5] } }
+            });
+            material["occlusionTexture"] = json!({ "index": 2, "strength": 0.5 });
+            material["emissiveTexture"] = json!({ "index": 2 });
+            material["emissiveFactor"] = json!([0.25, 0.125, 0.0]);
+            material["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"] =
+                json!(2.0);
             root["materials"][3]["pbrMetallicRoughness"]["baseColorTexture"] =
                 json!({ "index": 0 });
         });
@@ -1848,15 +1974,39 @@ mod tests {
             rotation: 0.5,
             scale: [2.0, 2.0],
         };
-        let pbr = unlit(&materials, 2).base_color_texture.as_ref().unwrap();
+        let pbr = materials.pbr[2].as_ref().unwrap();
+        let base = pbr.base_texture.as_ref().unwrap();
         // Image 0 in sRGB with sampler 1.
-        assert_eq!(pbr.texture, 3);
+        assert_eq!(base.texture, 3);
         assert_eq!(materials.textures[3].color_space, ColorSpace::Srgb);
-        assert_eq!(pbr.transform, Some(transform));
+        assert_eq!(base.transform, Some(transform));
         assert_eq!(materials.base_transforms[2], Some(transform));
         let plain = unlit(&materials, 3).base_color_texture.as_ref().unwrap();
         assert_eq!((plain.texture, plain.transform), (0, None));
-        // The PBR normal map is dropped: nothing new samples image 1.
+        let custom = custom(&materials, 2);
+        assert!(!custom.requires_tangents);
+        assert_eq!(
+            custom.textures,
+            [Some(3), Some(2), Some(1), Some(2), Some(3)]
+        );
+        assert_eq!(materials.textures[2].color_space, ColorSpace::Linear);
+        assert_eq!(
+            pbr.normal_texture
+                .as_ref()
+                .unwrap()
+                .transform
+                .unwrap()
+                .offset,
+            [0.25, 0.5]
+        );
+        let values: Vec<_> = custom
+            .params
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&value| f32::from_le_bytes(value))
+            .collect();
+        assert_eq!(values[4..11], [0.25, 0.75, 0.5, 0.5, 0.5, 0.25, 0.0]);
         assert_eq!(materials.textures.len(), 4);
     }
 

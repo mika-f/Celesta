@@ -141,8 +141,8 @@ pub(crate) fn draws_triangles(primitive: &gltf::Primitive) -> bool {
 /// triangles ([`draws_triangles`]): points, lines, or a strip or fan of
 /// fewer than 3 vertices (skipped, like points and lines). `skin`, the skin of the node drawing
 /// the mesh, makes the geometry skinned when the primitive has `JOINTS_0`
-/// and `WEIGHTS_0`; `needs_tangents` (the material has a `normalTexture`)
-/// adds tangents. The geometry takes at most `budget` bytes
+/// and `WEIGHTS_0`; `shading` determines how normal-map tangents are read
+/// or generated. The geometry takes at most `budget` bytes
 /// ([`geometry_bytes`]): a primitive that would take more is refused before
 /// its streams are made. MikkTSpace scratch must fit in the room left over,
 /// or the geometry gets default tangents and adds a warning.
@@ -151,10 +151,17 @@ pub(crate) fn primitive_geometry<'d>(
     mesh: gltf::Mesh<'d>,
     primitive: gltf::Primitive<'d>,
     skin: Option<gltf::Skin<'d>>,
-    needs_tangents: bool,
+    shading: GeometryShading,
     budget: u64,
     tangent_warnings: &mut Warnings,
 ) -> Result<Option<Geometry>, LoadError> {
+    let normal = primitive.get(&Semantic::Normals);
+    let flat = shading.uses_flat_normals(&primitive);
+    let needs_tangents = match shading {
+        GeometryShading::Unlit => false,
+        GeometryShading::Mtoon { normal_map } => normal_map,
+        GeometryShading::Pbr { normal_map } => normal_map && !flat,
+    };
     let mode = primitive.mode();
     if !draws_triangles(&primitive) {
         return Ok(None);
@@ -216,13 +223,12 @@ pub(crate) fn primitive_geometry<'d>(
         return Ok(None);
     }
 
-    // The vertices the triangles use, in their order in the file. Sorted
-    // rather than marked in a table of every vertex, so a primitive costs
-    // its own triangles, not the size of an accessor it shares.
+    // Keep only the drawn vertices, in their order in the file, so a
+    // primitive costs its triangles, not a whole shared accessor.
     let mut kept = triangles.clone();
     kept.sort_unstable();
     kept.dedup();
-    let indices: Vec<u32> = triangles
+    let indices: Vec<_> = triangles
         .iter()
         .map(|&index| kept.partition_point(|&vertex| vertex < index) as u32)
         .collect();
@@ -240,7 +246,7 @@ pub(crate) fn primitive_geometry<'d>(
     }
     let streams_per_vertex: u64 = primitive
         .morph_targets()
-        .map(|target| 1 + u64::from(target.normals().is_some()))
+        .map(|target| 1 + u64::from(!flat && target.normals().is_some()))
         .sum();
     if let Some(bytes) = past_budget(streams_per_vertex, kept.len(), budget) {
         return Err(at.invalid(format_args!(
@@ -284,8 +290,9 @@ pub(crate) fn primitive_geometry<'d>(
     };
 
     let positions = compact(&positions, "POSITION")?;
-    let normals = match primitive.get(&Semantic::Normals) {
+    let normals = match normal {
         Some(normals) => compact(&streams.floats3(&normals, "NORMAL", vertices)?, "NORMAL")?,
+        None if flat => vec![[0.0; 3]; kept.len()],
         None => computed_normals(&positions, &indices),
     };
     let uvs: Vec<[f32; 2]> = match primitive.get(&Semantic::TexCoords(0)) {
@@ -313,6 +320,7 @@ pub(crate) fn primitive_geometry<'d>(
             None => vec![[0.0; 3]; kept.len()],
         };
         let normals = match target.normals() {
+            _ if flat => Vec::new(),
             Some(deltas) => {
                 let what = "morph target NORMAL";
                 compact(&streams.floats3(&deltas, what, vertices)?, what)?
@@ -322,18 +330,34 @@ pub(crate) fn primitive_geometry<'d>(
         targets.push(MorphTarget { positions, normals });
     }
 
-    drop(kept);
-    let tangents = needs_tangents.then(|| {
-        tangents(
-            &positions,
-            &normals,
-            &uvs,
-            &indices,
+    let tangents = if !needs_tangents {
+        None
+    } else if let GeometryShading::Pbr { .. } = shading
+        && let Some(tangent) = primitive.get(&Semantic::Tangents)
+    {
+        streams.expect(&tangent, "TANGENT", Dimensions::Vec4, &[DataType::F32])?;
+        let values = streams.decoded(&tangent, "TANGENT", Some(vertices), || {
+            streams.read::<[f32; 4]>(&tangent, "TANGENT")
+        })?;
+        let values: Vec<_> = kept.iter().map(|&vertex| values[vertex as usize]).collect();
+        finite(at, "TANGENT", &values)?;
+        Some(values)
+    } else {
+        drop(kept);
+        Some(tangents(
+            Mikk {
+                positions: &positions,
+                normals: &normals,
+                uvs: &uvs,
+                indices: &indices,
+                flip_v: matches!(shading, GeometryShading::Mtoon { .. }),
+                tangents: Vec::new(),
+            },
             budget - bytes,
             at,
             tangent_warnings,
-        )
-    });
+        ))
+    };
     let geometry = Geometry {
         positions,
         normals,
@@ -346,6 +370,19 @@ pub(crate) fn primitive_geometry<'d>(
     };
     debug_assert_eq!(geometry_bytes(&geometry), bytes);
     Ok(Some(geometry))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum GeometryShading {
+    Unlit,
+    Mtoon { normal_map: bool },
+    Pbr { normal_map: bool },
+}
+
+impl GeometryShading {
+    pub(crate) fn uses_flat_normals(self, primitive: &gltf::Primitive<'_>) -> bool {
+        matches!(self, Self::Pbr { .. }) && primitive.get(&Semantic::Normals).is_none()
+    }
 }
 
 /// Every index `drawn` names is one of the primitive's `vertices`.
@@ -974,14 +1011,18 @@ fn check_tangent_work(
 /// and any vertex left without a finite unit tangent, gets
 /// [`DEFAULT_TANGENT`].
 fn tangents(
-    positions: &[[f32; 3]],
-    normals: &[[f32; 3]],
-    uvs: &[[f32; 2]],
-    indices: &[u32],
+    mut mikk: Mikk<'_>,
     remaining: u64,
     at: &At<'_, '_>,
     warnings: &mut Warnings,
 ) -> Vec<[f32; 4]> {
+    let Mikk {
+        positions,
+        normals,
+        uvs,
+        indices,
+        ..
+    } = mikk;
     let fallback = || vec![DEFAULT_TANGENT; positions.len()];
     let finite = |values: &[f32]| values.iter().all(|value| value.is_finite());
     if !(finite(positions.as_flattened())
@@ -1003,13 +1044,7 @@ fn tangents(
         return fallback();
     }
 
-    let mut mikk = Mikk {
-        positions,
-        normals,
-        uvs,
-        indices,
-        tangents: vec![[f32::NAN; 4]; positions.len()],
-    };
+    mikk.tangents = vec![[f32::NAN; 4]; positions.len()];
     if mikktspace::generate_tangents(&mut mikk) {
         for tangent in &mut mikk.tangents {
             let [x, y, z, w] = *tangent;
@@ -1027,15 +1062,14 @@ fn tangents(
     mikk.tangents
 }
 
-/// A primitive's triangles as MikkTSpace reads them. glTF's `v` counts
-/// down from the top of the texture, MikkTSpace's up from the bottom, so
-/// `v` is flipped: the bitangent then points up the texture, as a normal
-/// texture's green does.
+/// A primitive's triangles as MikkTSpace reads them. MToon uses Unity's
+/// flipped V convention; glTF PBR uses the file's UVs as written.
 struct Mikk<'a> {
     positions: &'a [[f32; 3]],
     normals: &'a [[f32; 3]],
     uvs: &'a [[f32; 2]],
     indices: &'a [u32],
+    flip_v: bool,
     tangents: Vec<[f32; 4]>,
 }
 
@@ -1064,7 +1098,7 @@ impl mikktspace::Geometry for Mikk<'_> {
 
     fn tex_coord(&self, face: usize, vert: usize) -> [f32; 2] {
         let [u, v] = self.uvs[self.vertex(face, vert)];
-        [u, 1.0 - v]
+        [u, if self.flip_v { 1.0 - v } else { v }]
     }
 
     fn set_tangent_encoded(&mut self, tangent: [f32; 4], face: usize, vert: usize) {
@@ -1116,7 +1150,7 @@ mod tests {
                     mesh.clone(),
                     primitive,
                     skin.clone(),
-                    needs,
+                    GeometryShading::Mtoon { normal_map: needs },
                     budget,
                     &mut Warnings::new(DEFAULT_TANGENT_WARNINGS),
                 )?;
@@ -1185,7 +1219,7 @@ mod tests {
                 mesh.clone(),
                 primitive,
                 skin.clone(),
-                false,
+                GeometryShading::Unlit,
                 GEOMETRY_BUDGET,
                 &mut Warnings::new(DEFAULT_TANGENT_WARNINGS),
             )
@@ -1270,7 +1304,7 @@ mod tests {
                 mesh.clone(),
                 primitive,
                 skin,
-                true,
+                GeometryShading::Mtoon { normal_map: true },
                 budget,
                 &mut Warnings::new(DEFAULT_TANGENT_WARNINGS),
             )
@@ -1314,7 +1348,7 @@ mod tests {
             mesh.clone(),
             primitive,
             None,
-            true,
+            GeometryShading::Mtoon { normal_map: true },
             budget,
             &mut warnings,
         )
@@ -1446,10 +1480,14 @@ mod tests {
             let indices: Vec<_> = (0..6 * half).collect();
             let mut warnings = Warnings::new(DEFAULT_TANGENT_WARNINGS);
             let tangents = tangents(
-                &positions,
-                &normals,
-                &uvs,
-                &indices,
+                Mikk {
+                    positions: &positions,
+                    normals: &normals,
+                    uvs: &uvs,
+                    indices: &indices,
+                    flip_v: true,
+                    tangents: Vec::new(),
+                },
                 GEOMETRY_BUDGET,
                 &at,
                 &mut warnings,
@@ -1611,7 +1649,7 @@ mod tests {
                 mesh.clone(),
                 hair,
                 skin,
-                false,
+                GeometryShading::Unlit,
                 budget,
                 &mut Warnings::new(DEFAULT_TANGENT_WARNINGS),
             ) {
@@ -1669,7 +1707,7 @@ mod tests {
             mesh.clone(),
             primitive,
             skin,
-            false,
+            GeometryShading::Unlit,
             budget,
             &mut Warnings::new(DEFAULT_TANGENT_WARNINGS),
         )

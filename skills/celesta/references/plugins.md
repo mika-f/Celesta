@@ -368,8 +368,9 @@ import { Vrm } from '@celesta-plugin/vrm';
   likely forbids the video (author only, separately licensed people only,
   no commercial use, credit required) is a `warning`, and a term the file
   omits counts as VRM 1.0's strict default. It still draws: relay the
-  terms, the user decides. Plain glTF PBR materials draw as flat base
-  colour, with a note.
+  terms, the user decides. Plain glTF PBR materials use the avatar's
+  directional and ambient lights. Glass can use alpha blending, not
+  refraction or glTF transmission.
 - First-person-only meshes are hidden (UniVRM's third-person view); a node
   annotated twice keeps its first annotation, as UniVRM, and each later
   one warns. Unknown humanoid bone and expression preset names in avatars

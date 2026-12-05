@@ -3,7 +3,7 @@
 //! (`render_preview`): the first frame, which opens the model and compiles
 //! its material shaders and pipelines, then frames after it at successive
 //! times. It draws the synthetic avatar, once with its MToon materials and
-//! once with them made plain glTF (drawn unlit), so the first frames'
+//! once with them made explicitly unlit, so the first frames'
 //! difference is what compiling MToon costs; or, given a path, that `.vrm`
 //! file.
 //!
@@ -39,9 +39,17 @@ fn main() {
         Some(path) => vec![("file", PathBuf::from(path).canonicalize().unwrap())],
         None => {
             let mtoon = directory.path().join("mtoon.vrm");
-            std::fs::write(&mtoon, SyntheticVrm::avatar().glb()).unwrap();
+            std::fs::write(
+                &mtoon,
+                SyntheticVrm::avatar().glb_with(|document| with_unlit(document, true)),
+            )
+            .unwrap();
             let plain = directory.path().join("plain.vrm");
-            std::fs::write(&plain, SyntheticVrm::avatar().glb_with(without_mtoon)).unwrap();
+            std::fs::write(
+                &plain,
+                SyntheticVrm::avatar().glb_with(|document| with_unlit(document, false)),
+            )
+            .unwrap();
             vec![("unlit", plain), ("mtoon", mtoon)]
         }
     };
@@ -88,13 +96,12 @@ fn main() {
     }
 }
 
-/// The avatar's materials without `VRMC_materials_mtoon`: plain glTF, which
-/// Celesta draws unlit.
-fn without_mtoon(document: &mut Value) {
+fn with_unlit(document: &mut Value, keep_mtoon: bool) {
     for material in document["materials"].as_array_mut().unwrap() {
-        if let Some(extensions) = material["extensions"].as_object_mut() {
-            extensions.remove("VRMC_materials_mtoon");
+        if keep_mtoon && material["extensions"].get("VRMC_materials_mtoon").is_some() {
+            continue;
         }
+        material["extensions"] = serde_json::json!({ "KHR_materials_unlit": {} });
     }
 }
 

@@ -23,6 +23,7 @@ mod motion;
 pub mod mtoon;
 mod nodes;
 mod notices;
+mod pbr;
 mod provider;
 mod springs;
 mod stepping;

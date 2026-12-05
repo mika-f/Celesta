@@ -416,10 +416,11 @@ fn seed_san_opens() {
         "{notices:?}"
     );
     assert!(
-        notices
+        model
+            .scene_model()
+            .shaders
             .iter()
-            .any(|notice| notice.message.contains("drawn as unlit base colour")),
-        "{notices:?}"
+            .any(|shader| shader.name.as_deref() == Some("glTF PBR")),
     );
     assert_steps_four_hours(&model);
 
