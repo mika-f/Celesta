@@ -105,4 +105,4 @@ To color with `<Span style={{ fill: run.color }}>` instead, slice `Array.from(li
 - Proportional fonts are not a supported layout guarantee.
 - Empty lines get no `Text` layer but keep their row.
 
-Browser support is tracked in [issue 100](https://github.com/mika-f/Celesta/issues/100).
+Browser support is tracked in [issue 100](https://github.com/celesta-studio/Celesta/issues/100).

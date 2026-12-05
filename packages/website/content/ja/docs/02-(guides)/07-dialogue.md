@@ -81,4 +81,4 @@ plan = await planDialogue(lines, { fps: 30 });
 
 ## 実際の素材で確認
 
-`packages/cli/examples/with-dialogue-series.tsx` は音声の長さに合わせた会話、`packages/cli/examples/with-lip-sync.tsx` は PSD 立ち絵のリップシンク、`packages/cli/examples/with-voice-folder.tsx` は音声フォルダから台本を読み込むサンプルです。[GitHub](https://github.com/mika-f/Celesta) の **Code → Download ZIP** からソースを取得し、素材を含むアーカイブ全体を展開して、**File → Open…** からエントリファイルを開いてください。ソースからのビルドは不要です。
+`packages/cli/examples/with-dialogue-series.tsx` は音声の長さに合わせた会話、`packages/cli/examples/with-lip-sync.tsx` は PSD 立ち絵のリップシンク、`packages/cli/examples/with-voice-folder.tsx` は音声フォルダから台本を読み込むサンプルです。[GitHub](https://github.com/celesta-studio/Celesta) の **Code → Download ZIP** からソースを取得し、素材を含むアーカイブ全体を展開して、**File → Open…** からエントリファイルを開いてください。ソースからのビルドは不要です。

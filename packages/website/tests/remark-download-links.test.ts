@@ -33,12 +33,12 @@ test('rewrites link definitions', async () => {
 test('defaults to the latest release', async () => {
   setEnv({ CELESTA_DOWNLOAD_URL: '' });
   const out = await run('[All](celesta:download/all)\n');
-  assert.equal(out, '[All](https://github.com/mika-f/Celesta/releases/latest)\n');
+  assert.equal(out, '[All](https://github.com/celesta-studio/Celesta/releases/latest)\n');
 });
 
 test('leaves other links alone', async () => {
   setEnv({ CELESTA_DOWNLOAD_URL: 'https://example.com/all' });
-  const markdown = '[Docs](/en/docs/) [Releases](https://github.com/mika-f/Celesta/releases/latest) [Other](celesta:other)\n';
+  const markdown = '[Docs](/en/docs/) [Releases](https://github.com/celesta-studio/Celesta/releases/latest) [Other](celesta:other)\n';
   assert.equal(await run(markdown), markdown);
 });
 

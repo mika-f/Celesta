@@ -32,11 +32,11 @@ including in repository compositions under `examples/<name>`.
 Other external packages still need dependencies in the composition's project.
 General example dependency setup and a possible `celesta-editor --init`
 command are tracked in
-[#107](https://github.com/mika-f/Celesta/issues/107).
+[#107](https://github.com/celesta-studio/Celesta/issues/107).
 
 The browser playground currently only accepts `@celesta.studio/react`, `@celesta.studio/math`, and `react`
 imports, and does not support this optional package. Browser integration is
-tracked in [#100](https://github.com/mika-f/Celesta/issues/100).
+tracked in [#100](https://github.com/celesta-studio/Celesta/issues/100).
 
 ## Code
 

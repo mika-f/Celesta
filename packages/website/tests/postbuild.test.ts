@@ -73,7 +73,7 @@ test('keeps a blockquote around a filled fence, blank lines included', async () 
 test('rewrites link definitions and defaults to the latest release', async () => {
   for (const name of names) delete process.env[name];
   const { root } = fixture({});
-  assert.equal(await fillMarkdown('[all][r]\n\n[r]: celesta:download/all "Releases"\n', root), '[all][r]\n\n[r]: https://github.com/mika-f/Celesta/releases/latest "Releases"\n');
+  assert.equal(await fillMarkdown('[all][r]\n\n[r]: celesta:download/all "Releases"\n', root), '[all][r]\n\n[r]: https://github.com/celesta-studio/Celesta/releases/latest "Releases"\n');
 });
 
 test('fills the Markdown endpoints and llms-full.txt in dist', async () => {

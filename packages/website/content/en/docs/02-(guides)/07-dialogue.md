@@ -81,4 +81,4 @@ To turn BGM or game audio down while someone speaks, give it `duck={{ under: 'vo
 
 ## See it with real artwork
 
-`packages/cli/examples/with-dialogue-series.tsx` demonstrates an automatically timed conversation; `packages/cli/examples/with-lip-sync.tsx` shows a PSD portrait with lip sync; `packages/cli/examples/with-voice-folder.tsx` reads its script from a voice folder. On [GitHub](https://github.com/mika-f/Celesta), choose **Code → Download ZIP**, extract the complete archive including assets, and open an entry with **File → Open…**. No source build is needed.
+`packages/cli/examples/with-dialogue-series.tsx` demonstrates an automatically timed conversation; `packages/cli/examples/with-lip-sync.tsx` shows a PSD portrait with lip sync; `packages/cli/examples/with-voice-folder.tsx` reads its script from a voice folder. On [GitHub](https://github.com/celesta-studio/Celesta), choose **Code → Download ZIP**, extract the complete archive including assets, and open an entry with **File → Open…**. No source build is needed.

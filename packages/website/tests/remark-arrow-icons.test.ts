@@ -45,7 +45,7 @@ const icon = (name: string, at?: 'start' | 'end') => ({ icon: at ? `nr-icon-${na
 const text = (nodes: Compact[]): string => nodes.map((node) => (typeof node === 'string' ? node : 'children' in node ? text(node.children) : 'value' in node ? node.value ?? '' : '')).join('');
 
 test('a trailing ↗ in link text becomes an icon inside the link', () => {
-  assert.deepEqual(paragraph('[Report a problem on GitHub ↗](https://github.com/mika-f/Celesta/issues)\n'), [
+  assert.deepEqual(paragraph('[Report a problem on GitHub ↗](https://github.com/celesta-studio/Celesta/issues)\n'), [
     { type: 'link', children: ['Report a problem on GitHub', icon('arrow-up-right', 'end')] },
   ]);
 });
@@ -93,7 +93,7 @@ test('an arrow between emphasis keeps the spaces around it', () => {
 });
 
 test('an arrow at either edge of its text leaves no stray space', () => {
-  const trailing = paragraph('[Report a problem on GitHub ↗](https://github.com/mika-f/Celesta/issues)\n');
+  const trailing = paragraph('[Report a problem on GitHub ↗](https://github.com/celesta-studio/Celesta/issues)\n');
   const leading = paragraph('← All compositions\n');
   assert.equal(text(trailing), 'Report a problem on GitHub');
   assert.equal(text(leading), 'All compositions');

@@ -6,7 +6,7 @@ and libvpx, all under permissive licenses, so the build stays LGPL. Local
 source builds may use a system FFmpeg 8.1.x of either license;
 `--check-license` validates releases. FFmpeg's source is at
 <https://ffmpeg.org/download.html> and <https://github.com/FFmpeg/FFmpeg>.
-Celesta's source and build scripts are at <https://github.com/mika-f/celesta>
+Celesta's source and build scripts are at <https://github.com/celesta-studio/Celesta>
 (`plugins/ffmpeg`, `scripts/build-ffmpeg-linux.sh`,
 `.github/actions/setup-ffmpeg/action.yml`, and
 `.github/workflows/ffmpeg-windows.yml`).
@@ -17,7 +17,7 @@ corresponding-source offer are in that plugin's own `licenses/` folder.
 For a distributed Celesta release, request the complete corresponding FFmpeg
 source, build configuration, and materials needed to relink the LGPL plugin
 with a modified FFmpeg by opening an issue at
-<https://github.com/mika-f/celesta/issues>, naming the release and platform.
+<https://github.com/celesta-studio/Celesta/issues>, naming the release and platform.
 This source/materials offer is valid for at least three years after receipt.
 Modification and reverse engineering for debugging modifications to the LGPL
 libraries are permitted. Keep the LGPL notice and these materials with a

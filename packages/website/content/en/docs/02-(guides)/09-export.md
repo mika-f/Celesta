@@ -45,7 +45,7 @@ celesta export --react first-scene.tsx --frame 0 frame.png
 celesta export --react first-scene.tsx output.mov
 ```
 
-With the Linux Docker image, pass these subcommands directly after the image name. See [using the unified CLI in Docker](https://github.com/mika-f/Celesta/blob/main/packaging/linux/README.md#unified-cli).
+With the Linux Docker image, pass these subcommands directly after the image name. See [using the unified CLI in Docker](https://github.com/celesta-studio/Celesta/blob/main/packaging/linux/README.md#unified-cli).
 
 `celesta info` reports size, frame rate, duration, and React compositions without rendering. `celesta export` takes the same arguments as the standalone exporter, including `--list-components --check`. `celesta-exporter` and the Docker image's default entry point still work with their original arguments.
 
@@ -606,7 +606,7 @@ cargo run -p celesta-exporter --release -- --react --driver vulkan packages/cli/
 
 Minimal containers often have no fonts installed, and text cannot be drawn without at least one. Install some, such as `fonts-dejavu-core` (and `fonts-noto-cjk` for Japanese), or load font files with `<Font>`.
 
-On a software renderer, the encoder converts RGB to YUV, which is faster there than converting on the renderer. `--render-quality draft` is quicker for checking timing, but not pixels. To export in a container without building Celesta yourself, build the [Linux container image](https://github.com/mika-f/Celesta/tree/main/packaging/linux) from the repository root, then run it from your project folder, which is mounted at `/work`. `--user` makes the output belong to you instead of root:
+On a software renderer, the encoder converts RGB to YUV, which is faster there than converting on the renderer. `--render-quality draft` is quicker for checking timing, but not pixels. To export in a container without building Celesta yourself, build the [Linux container image](https://github.com/celesta-studio/Celesta/tree/main/packaging/linux) from the repository root, then run it from your project folder, which is mounted at `/work`. `--user` makes the output belong to you instead of root:
 
 ```sh title="Build the container image"
 docker build -f packaging/linux/Dockerfile -t celesta-exporter .
